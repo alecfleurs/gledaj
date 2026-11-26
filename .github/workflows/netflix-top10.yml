@@ -1,0 +1,29 @@
+name: netflix-top10
+on:
+  schedule:
+    - cron: '17 7 * * 3'   # Wednesdays (Netflix publishes Tuesdays)
+    - cron: '43 18 * * *'  # daily backup run, commits only on change
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: netflix-top10, cancel-in-progress: false }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/netflix-top10.mjs
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- data/; then echo "no change"; exit 0; fi
+          # ignore timestamp-only changes
+          if [ -n "$(git show HEAD:data/netflix-top10.json 2>/dev/null)" ] && \
+             [ "$(git show HEAD:data/netflix-top10.json | jq -c 'del(.updated)')" = "$(jq -c 'del(.updated)' data/netflix-top10.json)" ]; then
+            echo "only timestamp changed"; git checkout -- data/; exit 0; fi
+          git config user.name "gledaj-bot"
+          git config user.email "gledaj-bot@users.noreply.github.com"
+          git add data/netflix-top10.json
+          git commit -m "Netflix Top 10: $(jq -r .week data/netflix-top10.json)"
+          git push

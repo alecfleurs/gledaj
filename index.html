@@ -137,6 +137,16 @@ select.reg{background:var(--bg3);border:1px solid var(--line);border-radius:10px
 .tag.new{background:#16352a;color:var(--ac2)}.tag.change{background:#2a2610;color:var(--ac)}.tag.fix{background:#3a1d1d;color:var(--bad)}
 .seg.sm{margin:0}.seg.sm button{padding:4px 12px}
 #app{will-change:transform}
+a.chip{text-decoration:none;color:inherit}
+.chip.cur{outline:2px solid var(--ac)}
+.chips.wrap2{display:grid;grid-auto-flow:column;grid-template-rows:auto auto;gap:6px;justify-content:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px 10px;margin-top:10px}
+.grid .card{flex:none}
+.grid .card .pst{width:100%;height:auto;aspect-ratio:2/3}
+.ghd{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+details.gall{margin-top:18px}details.gall summary{color:var(--tx2);cursor:pointer;margin-bottom:8px}
+h3.fyh{margin:14px 0 6px;text-transform:none;letter-spacing:0;font-size:15px}h3.fyh a{text-decoration:none;color:var(--tx)}
 .toast{position:fixed;left:50%;bottom:calc(80px + var(--safe-b));transform:translateX(-50%);background:var(--bg3);border:1px solid var(--line);padding:8px 14px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 </style>

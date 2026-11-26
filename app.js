@@ -2,7 +2,7 @@
    Data: TMDB API (metadata, trending, discover), JustWatch via TMDB (availability),
    OMDb (IMDb / RT / Metacritic), Netflix official weekly Top 10 (data/netflix-top10.json, refreshed by a GitHub Action). */
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const APP_DATE = '2026-11-26';
 const TMDB = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
@@ -17,10 +17,11 @@ const store = {
 const DEFAULT_KEY_REGIONS = ['US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'NO', 'DK', 'FI', 'HR', 'SI'];
 const prefs = Object.assign({
   tmdb: '', omdb: '', home: 'RS', services: [], keyRegions: DEFAULT_KEY_REGIONS,
-  popRegion: 'US', popProvider: null, lang: (navigator.language || '').toLowerCase().startsWith('sr') ? 'sr' : 'en',
+  popRegion: 'US', popProvider: null, lang: 'sr', genres: [], gType: 'both', gSort: 'pop', gMine: false,
   nfRegion: null, nfCat: 'tv', listSort: 'added', listFilter: 'all',
 }, store.get('prefs', {}));
 const savePrefs = () => store.set('prefs', prefs);
+if (!store.get('srDefault', false)) { prefs.lang = 'sr'; store.set('srDefault', true); savePrefs(); } // 0.3.0: Serbian is the default
 let watchlist = store.get('list', []);
 const saveList = () => store.set('list', watchlist);
 
@@ -45,6 +46,16 @@ const SR = {
   'Add it to your home screen and share news links straight into it.': 'Dodaj ga na početni ekran i deli linkove vesti direktno u aplikaciju.',
   'On iPhone: tap Share, then “Add to Home Screen”.': 'Na iPhone-u: dodirni Deli, pa „Dodaj na početni ekran”.',
   'Updated to {0}': 'Ažurirano na {0}', 'What\'s new': 'Šta je novo',
+  'TV series': 'Serije', 'Genres': 'Žanrovi', 'Origin': 'Poreklo', 'For you': 'Za tebe', 'Follow': 'Prati', 'Following': 'Pratiš',
+  'Follow genres to get your own rows here.': 'Prati žanrove i ovde ćeš dobiti svoje redove.',
+  'Top rated': 'Najbolje ocenjeno', 'Both': 'Oba', 'Only my services': 'Samo moji servisi', 'More': 'Još',
+  'Following genres fills Discover with your own rows.': 'Praćeni žanrovi pune ekran Otkrij tvojim redovima.',
+  'Invite someone': 'Pozovi nekoga', 'Share invite link': 'Podeli link za poziv', 'Link copied': 'Link je kopiran',
+  'One-tap setup for family: the link carries your TMDB and OMDb keys, so share it only with people you trust. Their watchlist, services and genres stay their own.': 'Podešavanje jednim dodirom za porodicu: link nosi tvoje TMDB i OMDb ključeve, zato ga deli samo sa ljudima kojima veruješ. Njihova lista, servisi i žanrovi ostaju njihovi.',
+  'Gledaj is set up. Pick your services and genres in Settings.': 'Gledaj je podešen. Izaberi svoje servise i žanrove u Podešavanjima.',
+  'This invite link is not valid.': 'Ovaj link za poziv nije ispravan.',
+  'Gledaj invite': 'Poziv za Gledaj', 'Open this link to set up Gledaj in one tap:': 'Otvori ovaj link da podesiš Gledaj jednim dodirom:',
+  'My genres': 'Moji žanrovi',
   // search
   'No match for “{0}”.': 'Nema rezultata za „{0}”.', 'Try just the title.': 'Probaj samo naziv.',
   'Searched for “{0}”': 'Traženo: „{0}”', 'Best match': 'Najbolje poklapanje', 'Other results': 'Ostali rezultati',
@@ -430,6 +441,146 @@ function bindOnboarding() {
   };
 }
 
+/* ---------- genres & origins ---------- */
+// m / tv: TMDB genre ids (pipe = OR). tvKw: TMDB has no such TV genre, so a keyword is used.
+const GENRES = [
+  { k: 'action', en: 'Action', sr: 'Akcija', m: '28', tv: '10759' },
+  { k: 'comedy', en: 'Comedy', sr: 'Komedija', m: '35', tv: '35' },
+  { k: 'drama', en: 'Drama', sr: 'Drama', m: '18', tv: '18' },
+  { k: 'romance', en: 'Romance', sr: 'Romansa', m: '10749', tvKw: 'romance' },
+  { k: 'crime', en: 'Crime', sr: 'Krimi', m: '80', tv: '80' },
+  { k: 'thriller', en: 'Thriller', sr: 'Triler', m: '53', tv: '9648|80' },
+  { k: 'mystery', en: 'Mystery', sr: 'Misterija', m: '9648', tv: '9648' },
+  { k: 'scifi', en: 'Sci-fi', sr: 'Naučna fantastika', m: '878', tv: '10765' },
+  { k: 'fantasy', en: 'Fantasy', sr: 'Fantastika', m: '14', tv: '10765' },
+  { k: 'horror', en: 'Horror', sr: 'Horor', m: '27', tvKw: 'horror' },
+  { k: 'family', en: 'Family', sr: 'Porodično', m: '10751', tv: '10751' },
+  { k: 'animation', en: 'Animation', sr: 'Animirano', m: '16', tv: '16' },
+  { k: 'documentary', en: 'Documentary', sr: 'Dokumentarno', m: '99', tv: '99' },
+  { k: 'reality', en: 'Reality', sr: 'Rijaliti', tv: '10764' },
+  { k: 'history', en: 'History & war', sr: 'Istorija i rat', m: '36|10752', tv: '10768' },
+  { k: 'kids', en: 'Kids', sr: 'Za decu', m: '16|10751', tv: '10762' },
+];
+const ORIGINS = [
+  { k: 'o-rs', en: 'Serbian', sr: 'Domaće', c: 'RS', f: '🇷🇸' },
+  { k: 'o-ex', en: 'Ex-Yu region', sr: 'Region', c: 'HR|BA|ME|MK|SI', f: '🌍' },
+  { k: 'o-kr', en: 'Korean', sr: 'Korejsko', c: 'KR', f: '🇰🇷' },
+  { k: 'o-tr', en: 'Turkish', sr: 'Tursko', c: 'TR', f: '🇹🇷' },
+  { k: 'o-es', en: 'Spanish', sr: 'Špansko', c: 'ES', f: '🇪🇸' },
+  { k: 'o-gb', en: 'British', sr: 'Britansko', c: 'GB', f: '🇬🇧' },
+  { k: 'o-nordic', en: 'Nordic', sr: 'Skandinavsko', c: 'SE|NO|DK|FI|IS', f: '❄️' },
+  { k: 'o-jp', en: 'Japanese', sr: 'Japansko', c: 'JP', f: '🇯🇵' },
+];
+const gAll = [...GENRES, ...ORIGINS];
+const gByKey = k => gAll.find(g => g.k === k);
+const gName = g => prefs.lang === 'sr' ? g.sr : g.en;
+const kwCache = {};
+async function keywordId(word) {
+  if (kwCache[word] !== undefined) return kwCache[word];
+  try { const d = await tmdb('/search/keyword', { query: word, language: '' }); const x = d.results.find(r => r.name.toLowerCase() === word) || d.results[0]; kwCache[word] = x ? x.id : null; } catch { kwCache[word] = null; }
+  return kwCache[word];
+}
+async function genreQuery(g, type, extra = {}) {
+  const q = { ...extra };
+  if (g.c) { q.with_origin_country = g.c; return q; }
+  if (type === 'movie') { if (!g.m) return null; q.with_genres = g.m; }
+  else if (g.tv) q.with_genres = g.tv;
+  else if (g.tvKw) { const id = await keywordId(g.tvKw); if (!id) return null; q.with_keywords = id; }
+  else return null;
+  return q;
+}
+function sortParams(type, mode) {
+  const dk = type === 'tv' ? 'first_air_date' : 'primary_release_date';
+  if (mode === 'top') return { sort_by: 'vote_average.desc', 'vote_count.gte': 300 };
+  if (mode === 'new') return { sort_by: dk + '.desc', [dk + '.lte']: today(), 'vote_count.gte': 10 };
+  return { sort_by: 'popularity.desc' };
+}
+async function genreResults(g, { type = 'both', sort = 'pop', mine = false, page = 1 } = {}) {
+  const base = { page, ...(mine && prefs.services.length ? { watch_region: prefs.home, with_watch_providers: prefs.services.join('|'), with_watch_monetization_types: 'flatrate|free|ads' } : {}) };
+  const types = type === 'both' ? ['tv', 'movie'] : [type];
+  const res = await Promise.all(types.map(async ty => {
+    const q = await genreQuery(g, ty, { ...base, ...sortParams(ty, sort) });
+    if (!q) return { results: [], total_pages: 0 };
+    return tmdb('/discover/' + ty, q).then(d => ({ ...d, results: d.results.map(x => ({ ...x, media_type: ty })) }));
+  }));
+  const out = [];
+  const n = Math.max(...res.map(r => r.results.length), 0);
+  for (let i = 0; i < n; i++) for (const r of res) if (r.results[i]) out.push(r.results[i]);
+  return { items: out, more: res.some(r => r.total_pages > page) };
+}
+function genreChips(active) {
+  const fav = prefs.genres;
+  const gs = [...GENRES].sort((a, b) => fav.includes(b.k) - fav.includes(a.k));
+  const chip = g => `<a class="chip txt${fav.includes(g.k) ? ' on' : ''}${g.k === active ? ' cur' : ''}" href="#/g/${g.k}">${g.f ? g.f + ' ' : ''}${h(gName(g))}</a>`;
+  return `<div class="chips wrap2">${gs.map(chip).join('')}</div><div class="chips">${ORIGINS.map(chip).join('')}</div>`;
+}
+let gPage = 1, gItems = [];
+async function genreScreen(key) {
+  const g = gByKey(key);
+  if (!g) { location.replace('#/'); return; }
+  gPage = 1; gItems = [];
+  const following = prefs.genres.includes(g.k);
+  const seg = (id, opts, cur) => `<div class="seg sm" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${t(l)}</button>`).join('')}</div>`;
+  app.innerHTML = `<div class="ghd"><h2 style="margin:6px 0">${g.f ? g.f + ' ' : ''}${h(gName(g))}</h2>
+      <button class="btn ${following ? 'on' : ''}" id="gFol">${following ? '★ ' + t('Following') : '☆ ' + t('Follow')}</button></div>
+    <div class="gtools">${seg('gType', [['both', 'Both'], ['tv', 'TV series'], ['movie', 'Films']], prefs.gType)}
+      ${seg('gSort', [['pop', 'Popular'], ['top', 'Top rated'], ['new', 'Newest']], prefs.gSort)}
+      ${prefs.services.length ? `<button class="chip txt${prefs.gMine ? ' on' : ''}" id="gMine">${t('Only my services')}</button>` : ''}</div>
+    <div class="grid" id="gGrid" data-ctx></div><div id="gMore"><div class="spin"></div></div>
+    <details class="gall"><summary>${t('Genres')}</summary>${genreChips(g.k)}</details>`;
+  const reload = () => { gPage = 1; gItems = []; $('#gGrid').innerHTML = ''; loadGenre(g); };
+  $('#gFol').onclick = () => {
+    const i = prefs.genres.indexOf(g.k);
+    if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(g.k);
+    savePrefs();
+    const on = i < 0, b = $('#gFol');
+    b.className = 'btn' + (on ? ' on' : ''); b.textContent = on ? '★ ' + t('Following') : '☆ ' + t('Follow');
+  };
+  for (const [id, key2] of [['gType', 'gType'], ['gSort', 'gSort']]) $('#' + id).onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs[key2] = b.dataset.v; savePrefs(); $('#' + id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); reload(); };
+  const gm = $('#gMine'); if (gm) gm.onclick = () => { prefs.gMine = !prefs.gMine; savePrefs(); gm.classList.toggle('on', prefs.gMine); reload(); };
+  loadGenre(g);
+}
+async function loadGenre(g) {
+  const more = $('#gMore'); if (!more) return;
+  more.innerHTML = '<div class="spin"></div>';
+  try {
+    const r = await genreResults(g, { type: prefs.gType, sort: prefs.gSort, mine: prefs.gMine, page: gPage });
+    const seen = new Set(gItems.map(x => x.media_type + x.id));
+    const fresh = r.items.filter(x => !seen.has(x.media_type + x.id));
+    gItems.push(...fresh);
+    $('#gGrid').insertAdjacentHTML('beforeend', fresh.map(x => card(x, 0)).join(''));
+    if (!gItems.length) more.innerHTML = `<p class="muted">${t('Nothing here right now.')}</p>`;
+    else if (r.more) { more.innerHTML = `<button class="more" id="gNext">${t('More')} ↓</button>`; $('#gNext').onclick = () => { gPage++; loadGenre(g); }; }
+    else more.innerHTML = '';
+  } catch (e) { more.innerHTML = errBox(e); }
+}
+
+/* ---------- invite link (one-tap setup with your keys) ---------- */
+const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+function inviteLink() {
+  const base = location.origin + location.pathname.replace(/index\.html$/, '');
+  return base + '#k=' + b64u(JSON.stringify({ t: prefs.tmdb, o: prefs.omdb, l: prefs.lang, h: prefs.home }));
+}
+function consumeInvite() {
+  const m = location.hash.match(/^#k=([\w-]+)/);
+  if (!m) return false;
+  try {
+    const d = JSON.parse(unb64u(m[1]));
+    if (!d.t || d.t.length < 20) throw 0;
+    prefs.tmdb = d.t; if (d.o) prefs.omdb = d.o; if (d.l) prefs.lang = d.l; if (d.h) prefs.home = d.h;
+    savePrefs(); store.set('srDefault', true); store.set('seenVersion', APP_VERSION);
+    history.replaceState(null, '', location.pathname + '#/');
+    setTimeout(() => toast(t('Gledaj is set up. Pick your services and genres in Settings.')), 600);
+  } catch { history.replaceState(null, '', location.pathname + '#/'); setTimeout(() => toast(t('This invite link is not valid.')), 600); }
+  return true;
+}
+async function shareInvite() {
+  const url = inviteLink();
+  if (navigator.share) { try { await navigator.share({ title: t('Gledaj invite'), text: t('Open this link to set up Gledaj in one tap:'), url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast(t('Link copied')); } catch { prompt('', url); }
+}
+
 /* ---------- home ---------- */
 async function homeScreen() {
   app.innerHTML = '<div class="spin"></div>';
@@ -440,12 +591,14 @@ async function homeScreen() {
     app.innerHTML = `
       <div id="installSlot">${installCard()}</div>${updateCard()}
       <h2>${t('Trending today')} <span class="sub">${t('worldwide')}</span></h2>${row(trend)}
+      <h2>${t('Genres')}</h2>${genreChips()}
+      ${prefs.genres.length ? `<h2>${t('For you')}</h2><div id="forYou">${prefs.genres.slice(0, 5).map(k => `<h3 class="fyh"><a href="#/g/${k}">${h(gName(gByKey(k) || { en: k, sr: k }))} ›</a></h3><div class="fy" data-k="${k}"><div class="spin"></div></div>`).join('')}</div>` : `<p class="note">${t('Follow genres to get your own rows here.')}</p>`}
       <h2>${t('On my services')} <span class="sub">${flag(prefs.home)} ${h(cname(prefs.home))}</span></h2>
       <div id="mine">${prefs.services.length ? `<div class="seg" id="mineSeg"><button data-v="pop" class="on">${t('Popular')}</button><button data-v="new">${t('Newest')}</button></div><div id="mineRow"><div class="spin"></div></div>`
         : `<div class="box"><div class="muted">${t('Pick the services you pay for in Settings to see what\'s on them here.')}</div><a class="btn" href="#/settings" style="margin-top:8px">${t('Choose services')}</a></div>`}</div>
       ${nfRegions.length ? `<h2>${t('Netflix Top 10 this week')}</h2>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><select class="reg" id="nfReg">${nfRegions.map(c => `<option value="${c}"${c === prefs.nfRegion ? ' selected' : ''}>${flag(c)} ${h(cname(c))}</option>`).join('')}</select>
-        <div class="seg sm" id="nfCat"><button data-v="tv" class="${prefs.nfCat === 'tv' ? 'on' : ''}">${t('Series')}</button><button data-v="films" class="${prefs.nfCat === 'films' ? 'on' : ''}">${t('Films')}</button></div></div>
+        <div class="seg sm" id="nfCat"><button data-v="tv" class="${prefs.nfCat === 'tv' ? 'on' : ''}">${t('TV series')}</button><button data-v="films" class="${prefs.nfCat === 'films' ? 'on' : ''}">${t('Films')}</button></div></div>
       <div id="nfRow"><div class="spin"></div></div>` : ''}
       <h2>${t('Popular on')}</h2>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span class="muted">${t('in')}</span><select class="reg" id="popReg">${regionOptions(prefs.popRegion)}</select></div>
@@ -464,6 +617,11 @@ async function homeScreen() {
     const ms = $('#mineSeg');
     if (ms) { ms.onclick = e => { const b = e.target.closest('button'); if (!b) return; ms.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadMine(b.dataset.v); }; loadMine('pop'); }
     loadPopular();
+    app.querySelectorAll('.fy').forEach(async el => {
+      const g = gByKey(el.dataset.k); if (!g) { el.innerHTML = ''; return; }
+      try { const r = await genreResults(g, { type: 'both', sort: 'pop', mine: false }); el.innerHTML = row(r.items.slice(0, 20)); }
+      catch (e) { el.innerHTML = errBox(e); }
+    });
   } catch (e) { app.innerHTML = errBox(e); bindOnboarding(); }
 }
 const REGION_LIST = ['RS', 'US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'AT', 'CH', 'SE', 'NO', 'DK', 'FI', 'IS', 'IE', 'PL', 'CZ', 'HU', 'RO', 'BG', 'GR', 'HR', 'SI', 'BA', 'ME', 'MK', 'PT', 'TR', 'CA', 'AU', 'NZ', 'BR', 'MX', 'JP', 'KR', 'IN'];
@@ -855,6 +1013,9 @@ async function settingsScreen() {
     <p class="note">${t('Ticked services get a “yours” badge, show first, and feed the “On my services” rows.')}</p>
     <input id="sFind" class="fld" style="width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:9px" placeholder="${t('Filter services')}">
     <div class="chips" id="sSvc" style="flex-wrap:wrap;overflow:visible"><span class="muted">${prefs.tmdb ? t('Loading…') : t('Add a TMDB key first.')}</span></div>
+    <h3>${t('My genres')}</h3>
+    <p class="note">${t('Following genres fills Discover with your own rows.')}</p>
+    <div class="chips" id="sGen" style="flex-wrap:wrap;overflow:visible">${[...GENRES, ...ORIGINS].map(g => `<button class="chip txt${prefs.genres.includes(g.k) ? ' on' : ''}" data-k="${g.k}">${g.f ? g.f + ' ' : ''}${h(gName(g))}</button>`).join('')}</div>
     <h3>${t('API keys')}</h3>
     <div class="fld"><label>${t('TMDB key or read access token')}</label><input id="sT" value="${h(prefs.tmdb)}"></div>
     <div class="fld"><label>${t('OMDb key (IMDb, Rotten Tomatoes, Metacritic)')}</label><input id="sO" value="${h(prefs.omdb)}"></div>
@@ -866,10 +1027,13 @@ async function settingsScreen() {
       ${installed ? `<div class="srow"><span>${t('Installed')}</span><span>✓</span></div>` : ''}
     </div>
     ${installed ? '' : installCard(true)}
+    ${prefs.tmdb ? `<h3>${t('Invite someone')}</h3><p class="note">${t('One-tap setup for family: the link carries your TMDB and OMDb keys, so share it only with people you trust. Their watchlist, services and genres stay their own.')}</p><button class="btn" id="sInv">🔗 ${t('Share invite link')}</button>` : ''}
     <h3>${t('About')}</h3>
     <p class="note">${t('Gledaj shows what is streaming, where in the world, and whether it is worth watching.')}</p>
     <p class="note">${t('Availability data by JustWatch. This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings via OMDb. Top 10 lists from Netflix.')}</p>`;
   $('#sLang').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.lang = b.dataset.v; savePrefs(); applyChrome(); settingsScreen(); };
+  $('#sGen').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k, i = prefs.genres.indexOf(k); if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(k); savePrefs(); c.classList.toggle('on'); };
+  const inv = $('#sInv'); if (inv) inv.onclick = shareInvite;
   $('#sSave').onclick = () => {
     prefs.home = $('#sHome').value;
     prefs.keyRegions = $('#sKey').value.toUpperCase().split(/[^A-Z]+/).filter(c => c.length === 2);
@@ -917,6 +1081,7 @@ function applyChrome() {
   document.querySelectorAll('nav.tabs a').forEach(a => { a.querySelector('span').textContent = t({ home: 'Discover', list: 'Watchlist', settings: 'Settings' }[a.dataset.t]); });
 }
 function route() {
+  if (location.hash.startsWith('#k=')) { consumeInvite(); applyChrome(); }
   const hash = location.hash.slice(1) || '/';
   const [path, qs] = hash.split('?');
   const tab = path.startsWith('/list') ? 'list' : path.startsWith('/settings') || path.startsWith('/changelog') ? 'settings' : 'home';
@@ -927,6 +1092,7 @@ function route() {
   let m;
   if ((m = path.match(/^\/t\/(movie|tv)\/(\d+)/))) return titleScreen(m[1], +m[2]);
   if (path.startsWith('/search')) { const p = new URLSearchParams(qs || ''); return searchScreen(p.get('q') || '', p.get('auto') === '0' ? false : undefined); }
+  if ((m = path.match(/^\/g\/([\w-]+)/))) return genreScreen(m[1]);
   if (path.startsWith('/list')) return listScreen();
   if (path.startsWith('/settings')) return settingsScreen();
   if (path.startsWith('/changelog')) return changelogScreen();

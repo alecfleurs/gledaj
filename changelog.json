@@ -1,23 +1,85 @@
 [
   {
+    "v": "0.3.0",
+    "date": "2026-11-26",
+    "items": [
+      {
+        "k": "new",
+        "en": "Genre and origin buttons on Discover (Romance, Crime, Sci-fi…, plus Serbian, regional, Korean, Turkish, Nordic and more). Each opens a page with series and films, sortable by popular, top rated or newest, optionally only on your services.",
+        "sr": "Dugmad za žanrove i poreklo na ekranu Otkrij (Romansa, Krimi, Naučna fantastika…, plus domaće, region, korejsko, tursko, skandinavsko i drugo). Svako otvara stranu sa serijama i filmovima, sortiranu po popularnosti, oceni ili datumu, po želji samo na tvojim servisima."
+      },
+      {
+        "k": "new",
+        "en": "Follow genres: each person gets their own “For you” rows on Discover. Also in Settings → My genres.",
+        "sr": "Praćenje žanrova: svako dobija svoje redove „Za tebe” na ekranu Otkrij. Takođe u Podešavanja → Moji žanrovi."
+      },
+      {
+        "k": "new",
+        "en": "Invite link: Settings → Invite someone sets up Gledaj on another phone in one tap, with your keys built in.",
+        "sr": "Link za poziv: Podešavanja → Pozovi nekoga podešava Gledaj na drugom telefonu jednim dodirom, sa tvojim ključevima."
+      },
+      {
+        "k": "change",
+        "en": "Serbian is now the default language (English stays available in Settings).",
+        "sr": "Srpski je sada podrazumevani jezik (engleski je i dalje u Podešavanjima)."
+      }
+    ]
+  },
+  {
     "v": "0.2.0",
     "date": "2026-11-26",
     "items": [
-      { "k": "new", "en": "Netflix Top 10 per country: weekly official charts on the Discover screen and on every title (global rank, #1 countries, your highlighted regions).", "sr": "Netflix Top 10 po zemljama: zvanične nedeljne liste na ekranu Otkrij i na svakom naslovu (svetski plasman, zemlje gde je #1, istaknute zemlje)." },
-      { "k": "new", "en": "Smarter news-link lookup: several searches at once, titles found in the headline rank first, confident matches open directly, otherwise the likely matches are shown on top.", "sr": "Pametnija pretraga linkova vesti: više pretraga odjednom, naslovi pronađeni u naslovu vesti su prvi, siguran pogodak se otvara odmah, inače se moguća poklapanja prikazuju na vrhu." },
-      { "k": "new", "en": "“On my services” on Discover: popular and newest titles on the services you pay for in your home country.", "sr": "„Na mojim servisima” na ekranu Otkrij: popularni i najnoviji naslovi na servisima koje plaćaš u svojoj zemlji." },
-      { "k": "new", "en": "Serbian interface (Settings → Language).", "sr": "Srpski interfejs (Podešavanja → Jezik)." },
-      { "k": "new", "en": "Swipe left or right on a title to move through the list you opened it from.", "sr": "Prevuci levo ili desno na naslovu da pređeš na sledeći iz liste iz koje si ga otvorio." },
-      { "k": "new", "en": "Watchlist sorting (added, rating, title, next episode) and filters (available here, on my services, not here).", "sr": "Sortiranje liste (dodato, ocena, naziv, sledeća epizoda) i filteri (dostupno ovde, na mojim servisima, nije ovde)." },
-      { "k": "new", "en": "Install prompt, version info and this changelog in Settings.", "sr": "Ponuda za instalaciju, verzija i ova lista izmena u Podešavanjima." },
-      { "k": "change", "en": "Shared page titles drop the site name before searching.", "sr": "Deljeni naslovi stranica gube ime sajta pre pretrage." }
+      {
+        "k": "new",
+        "en": "Netflix Top 10 per country: weekly official charts on the Discover screen and on every title (global rank, #1 countries, your highlighted regions).",
+        "sr": "Netflix Top 10 po zemljama: zvanične nedeljne liste na ekranu Otkrij i na svakom naslovu (svetski plasman, zemlje gde je #1, istaknute zemlje)."
+      },
+      {
+        "k": "new",
+        "en": "Smarter news-link lookup: several searches at once, titles found in the headline rank first, confident matches open directly, otherwise the likely matches are shown on top.",
+        "sr": "Pametnija pretraga linkova vesti: više pretraga odjednom, naslovi pronađeni u naslovu vesti su prvi, siguran pogodak se otvara odmah, inače se moguća poklapanja prikazuju na vrhu."
+      },
+      {
+        "k": "new",
+        "en": "“On my services” on Discover: popular and newest titles on the services you pay for in your home country.",
+        "sr": "„Na mojim servisima” na ekranu Otkrij: popularni i najnoviji naslovi na servisima koje plaćaš u svojoj zemlji."
+      },
+      {
+        "k": "new",
+        "en": "Serbian interface (Settings → Language).",
+        "sr": "Srpski interfejs (Podešavanja → Jezik)."
+      },
+      {
+        "k": "new",
+        "en": "Swipe left or right on a title to move through the list you opened it from.",
+        "sr": "Prevuci levo ili desno na naslovu da pređeš na sledeći iz liste iz koje si ga otvorio."
+      },
+      {
+        "k": "new",
+        "en": "Watchlist sorting (added, rating, title, next episode) and filters (available here, on my services, not here).",
+        "sr": "Sortiranje liste (dodato, ocena, naziv, sledeća epizoda) i filteri (dostupno ovde, na mojim servisima, nije ovde)."
+      },
+      {
+        "k": "new",
+        "en": "Install prompt, version info and this changelog in Settings.",
+        "sr": "Ponuda za instalaciju, verzija i ova lista izmena u Podešavanjima."
+      },
+      {
+        "k": "change",
+        "en": "Shared page titles drop the site name before searching.",
+        "sr": "Deljeni naslovi stranica gube ime sajta pre pretrage."
+      }
     ]
   },
   {
     "v": "0.1.0",
     "date": "2026-11-26",
     "items": [
-      { "k": "new", "en": "First version: trending, popular per service and country, title page with ratings, verdict and worldwide availability, watchlist with availability check.", "sr": "Prva verzija: popularno, popularno po servisu i zemlji, stranica naslova sa ocenama, ocenom ukratko i dostupnošću u svetu, lista sa proverom dostupnosti." }
+      {
+        "k": "new",
+        "en": "First version: trending, popular per service and country, title page with ratings, verdict and worldwide availability, watchlist with availability check.",
+        "sr": "Prva verzija: popularno, popularno po servisu i zemlji, stranica naslova sa ocenama, ocenom ukratko i dostupnošću u svetu, lista sa proverom dostupnosti."
+      }
     ]
   }
 ]

@@ -1,4 +1,4 @@
-const SHELL = 'gledaj-shell-v2', IMGS = 'gledaj-img-v1';
+const SHELL = 'gledaj-shell-v3', IMGS = 'gledaj-img-v1';
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'changelog.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL && k !== IMGS).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

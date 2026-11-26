@@ -118,13 +118,32 @@ select.reg{background:var(--bg3);border:1px solid var(--line);border-radius:10px
 .note{font-size:13px;color:var(--tx3);margin:6px 0}
 .sq{font-size:13px;color:var(--tx3);margin:-2px 0 6px}
 .tag{display:inline-block;font-size:11px;background:var(--bg3);border-radius:6px;padding:1px 6px;margin-right:4px;color:var(--tx2)}
+.list .it .n.dim{color:var(--tx3)}
+.list.best .it{border-left:3px solid var(--ac);padding-left:10px}
+.nav{display:flex;align-items:center;justify-content:center;gap:14px;position:relative;z-index:2;margin:-4px 0 6px;color:var(--tx3);font-size:13px}
+.nav .nb{background:var(--bg3);border:1px solid var(--line);border-radius:10px;width:36px;height:30px;font-size:18px;line-height:1;cursor:pointer}
+.nav .nb:disabled{opacity:.3}
+.box.promo{border-color:#4a4220;background:#1b1a12}
+.box .hd .x{margin-left:auto;background:none;border:0;color:var(--tx3);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.nfg{margin:2px 0 6px;font-size:14px}
+.nfk{display:flex;flex-wrap:wrap;gap:6px}
+.nfc{background:var(--bg3);border-radius:9px;padding:3px 8px;font-size:13px}
+.nfc.home{background:#16352a}
+.nfc b{color:#e50914}
+.tools{display:flex;gap:8px;margin:4px 0 4px}
+.srow{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);text-decoration:none}
+.srow:first-child{border-top:0}
+.cl{padding:5px 0;font-size:14px;color:var(--tx2)}
+.tag.new{background:#16352a;color:var(--ac2)}.tag.change{background:#2a2610;color:var(--ac)}.tag.fix{background:#3a1d1d;color:var(--bad)}
+.seg.sm{margin:0}.seg.sm button{padding:4px 12px}
+#app{will-change:transform}
 .toast{position:fixed;left:50%;bottom:calc(80px + var(--safe-b));transform:translateX(-50%);background:var(--bg3);border:1px solid var(--line);padding:8px 14px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 </style>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt=""><span>Gledaj</span><small>what's on, where, and is it good</small></div>
+  <div class="brand"><img src="icon.svg" alt=""><span>Gledaj</span><small id="tagline"></small></div>
   <form class="sbar" id="sbar" autocomplete="off">
     <input id="q" type="search" placeholder="Title, IMDb link or news link" enterkeyhint="search">
     <button type="submit" aria-label="Search">Go</button>
@@ -132,9 +151,9 @@ select.reg{background:var(--bg3);border:1px solid var(--line);border-radius:10px
 </header>
 <main id="app"><div class="spin"></div></main>
 <nav class="tabs">
-  <a href="#/" data-t="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Discover</a>
-  <a href="#/list" data-t="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Watchlist</a>
-  <a href="#/settings" data-t="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+  <a href="#/" data-t="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Discover</span></a>
+  <a href="#/list" data-t="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Watchlist</span></a>
+  <a href="#/settings" data-t="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
 </nav>
 <div class="toast" id="toast"></div>
 <script src="app.js"></script>

@@ -17,13 +17,13 @@ jobs:
       - run: node scripts/netflix-top10.mjs
       - name: Commit if changed
         run: |
-          if git diff --quiet -- data/; then echo "no change"; exit 0; fi
+          git add data/netflix-top10.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
           # ignore timestamp-only changes
           if [ -n "$(git show HEAD:data/netflix-top10.json 2>/dev/null)" ] && \
              [ "$(git show HEAD:data/netflix-top10.json | jq -c 'del(.updated)')" = "$(jq -c 'del(.updated)' data/netflix-top10.json)" ]; then
-            echo "only timestamp changed"; git checkout -- data/; exit 0; fi
+            echo "only timestamp changed"; exit 0; fi
           git config user.name "gledaj-bot"
           git config user.email "gledaj-bot@users.noreply.github.com"
-          git add data/netflix-top10.json
           git commit -m "Netflix Top 10: $(jq -r .week data/netflix-top10.json)"
           git push

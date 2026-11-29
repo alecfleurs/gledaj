@@ -1,5 +1,41 @@
 [
   {
+    "v": "0.4.0",
+    "date": "2026-11-29",
+    "items": [
+      {
+        "k": "change",
+        "en": "New layout without sideways scrolling: four tabs (Home, Top lists, Genres, Watchlist), each a vertical list. Settings moved to the gear icon at the top.",
+        "sr": "Novi raspored bez skrolovanja u stranu: četiri taba (Početna, Top liste, Žanrovi, Lista), svaki je vertikalna lista. Podešavanja su na zupčaniku gore."
+      },
+      {
+        "k": "new",
+        "en": "List rows show where each title streams in Serbia (or how many countries have it) right in the list.",
+        "sr": "Redovi u listi odmah pokazuju gde se naslov gleda u Srbiji (ili u koliko zemalja je dostupan)."
+      },
+      {
+        "k": "new",
+        "en": "Back returns to exactly where you were: same tab, same filters, same scroll position. Lists load more as you scroll.",
+        "sr": "Nazad vraća tačno tamo gde si bio: isti tab, isti filteri, ista pozicija. Liste se same dopunjuju dok skroluješ."
+      },
+      {
+        "k": "new",
+        "en": "Cinema look: projector light beam, film strip edges, reel animation on start, genre tiles as film frames.",
+        "sr": "Bioskopski izgled: snop svetla projektora, filmska traka sa strane, animacija rolne na početku, žanrovi kao filmski kadrovi."
+      },
+      {
+        "k": "change",
+        "en": "Title page is shorter: worldwide availability, Netflix Top 10 and cast fold open on tap; recommendations as a poster grid.",
+        "sr": "Stranica naslova je kraća: dostupnost u svetu, Netflix Top 10 i glumci se otvaraju na dodir; preporuke kao mreža postera."
+      },
+      {
+        "k": "new",
+        "en": "Tap the active tab again to jump back to the top.",
+        "sr": "Ponovni dodir aktivnog taba vraća na vrh."
+      }
+    ]
+  },
+  {
     "v": "0.3.0",
     "date": "2026-11-26",
     "items": [

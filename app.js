@@ -2,12 +2,11 @@
    Data: TMDB API (metadata, trending, discover), JustWatch via TMDB (availability),
    OMDb (IMDb / RT / Metacritic), Netflix official weekly Top 10 (data/netflix-top10.json, refreshed by a GitHub Action). */
 'use strict';
-const APP_VERSION = '0.3.0';
-const APP_DATE = '2026-11-26';
+const APP_VERSION = '0.4.0';
+const APP_DATE = '2026-11-29';
 const TMDB = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
 const $ = (s, el = document) => el.querySelector(s);
-const app = $('#app');
 
 /* ---------- storage ---------- */
 const store = {
@@ -18,12 +17,12 @@ const DEFAULT_KEY_REGIONS = ['US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'NO
 const prefs = Object.assign({
   tmdb: '', omdb: '', home: 'RS', services: [], keyRegions: DEFAULT_KEY_REGIONS,
   popRegion: 'US', popProvider: null, lang: 'sr', genres: [], gType: 'both', gSort: 'pop', gMine: false,
-  nfRegion: null, nfCat: 'tv', listSort: 'added', listFilter: 'all',
+  nfRegion: null, nfCat: 'tv', listSort: 'added', listFilter: 'all', homeTab: null, mineSort: 'pop', topTab: 'netflix',
 }, store.get('prefs', {}));
 const savePrefs = () => store.set('prefs', prefs);
 if (!store.get('srDefault', false)) { prefs.lang = 'sr'; store.set('srDefault', true); savePrefs(); } // 0.3.0: Serbian is the default
 let watchlist = store.get('list', []);
-const saveList = () => store.set('list', watchlist);
+let saveList = () => store.set('list', watchlist);
 
 /* ---------- i18n (English keys, Serbian Latin translations) ---------- */
 const SR = {
@@ -56,6 +55,10 @@ const SR = {
   'This invite link is not valid.': 'Ovaj link za poziv nije ispravan.',
   'Gledaj invite': 'Poziv za Gledaj', 'Open this link to set up Gledaj in one tap:': 'Otvori ovaj link da podesiš Gledaj jednim dodirom:',
   'My genres': 'Moji žanrovi',
+  'Home': 'Početna', 'Top lists': 'Top liste', 'Today worldwide': 'Danas u svetu', 'This week': 'Ove nedelje', 'New episodes': 'Nove epizode',
+  'Follow a few genres and this tab fills with what you like.': 'Prati nekoliko žanrova i ovde će se pojaviti ono što voliš.',
+  'All genres': 'Svi žanrovi', 'Genres you follow': 'Žanrovi koje pratiš', 'not available': 'nije dostupno', 'rent or buy only': 'samo iznajmljivanje ili kupovina',
+  'Global: #{0}': 'Svet: #{0}',
   // search
   'No match for “{0}”.': 'Nema rezultata za „{0}”.', 'Try just the title.': 'Probaj samo naziv.',
   'Searched for “{0}”': 'Traženo: „{0}”', 'Best match': 'Najbolje poklapanje', 'Other results': 'Ostali rezultati',
@@ -78,7 +81,7 @@ const SR = {
   'Netflix Top 10': 'Netflix Top 10', 'Top 10 in {0}': 'Top 10 u {0}', '#1 in {0}': '#1 u {0}',
   'Global: #{0} in {1}': 'Svet: #{0} u kategoriji {1}', '{0} views': '{0} pregleda', '{0} weeks in Top 10': 'nedelja u Top 10: {0}',
   'Not in any Netflix Top 10 this week.': 'Ove nedelje nije ni u jednoj Netflix Top 10 listi.',
-  'Official Netflix data, week of {0}.': 'Zvanični Netflix podaci, nedelja od {0}',
+  'Official Netflix data, week of {0}': 'Zvanični Netflix podaci, nedelja od {0}',
   // verdict
   'Not out yet': 'Još nije izašlo', 'arrives {0}': 'stiže {0}', 'Too new to judge': 'Prerano za ocenu', 'few ratings so far': 'malo ocena za sada',
   'Little known': 'Malo poznato', 'very few ratings': 'veoma malo ocena',
@@ -234,11 +237,13 @@ function netflixFor(d, type) {
 
 /* ---------- trending cache (for rank badges) ---------- */
 let trendRank = new Map();
-async function loadTrending() {
-  const d = await tmdb('/trending/all/day');
-  trendRank = new Map();
-  d.results.filter(x => x.media_type !== 'person').forEach((x, i) => trendRank.set(x.media_type + ':' + x.id, i + 1));
-  return d.results.filter(x => x.media_type !== 'person');
+const weekRank = new Map();
+async function loadTrending(span = 'day') {
+  const d = await tmdb('/trending/all/' + span);
+  const list = d.results.filter(x => x.media_type !== 'person');
+  const m = span === 'day' ? (trendRank = new Map()) : weekRank;
+  list.forEach((x, i) => m.set(x.media_type + ':' + x.id, i + 1));
+  return list;
 }
 
 /* ---------- availability model ---------- */
@@ -324,72 +329,12 @@ function verdict(d, type, s, av, nf) {
   return parts.join(' · ');
 }
 
-/* ---------- cards & lists ---------- */
-function card(x, rankOverride) {
-  const ty = typeOf(x);
-  const v = x.vote_count >= 20 ? x.vote_average : null;
-  const rank = rankOverride != null ? rankOverride : trendRank.get(ty + ':' + x.id);
-  return `<a class="card" href="#/t/${ty}/${x.id}">
-    ${x.poster_path ? `<img class="pst" loading="lazy" src="${poster(x.poster_path, 'w185')}" alt="">` : `<span class="pst"></span>`}
-    ${v != null ? `<span class="badge ${scoreCls(v)}">★ ${v.toFixed(1)}</span>` : ''}
-    ${rank && rank <= 10 ? `<span class="rk">#${rank}</span>` : ''}
-    <div class="t">${h(titleOf(x))}</div>
-    <div class="m">${year(dateOf(x))}${ty === 'tv' ? ' · ' + t('Series') : ' · ' + t('Film')}</div></a>`;
-}
-const row = (items, ranks) => items.length ? `<div class="row" data-ctx>${items.map((x, i) => card(x, ranks ? ranks[i] : undefined)).join('')}</div>` : `<p class="muted">${t('Nothing here right now.')}</p>`;
-function listItem(x, note = '', cls = '') {
-  const ty = typeOf(x);
-  const v = x.vote_count >= 20 ? x.vote_average : null;
-  return `<a class="it" href="#/t/${ty}/${x.id}">
-    ${x.poster_path ? `<img loading="lazy" src="${poster(x.poster_path, 'w185')}" alt="">` : `<span class="ph"></span>`}
-    <div class="b"><div class="t">${h(titleOf(x))}</div>
-    <div class="m">${ty === 'tv' ? t('Series') : t('Film')} · ${year(dateOf(x)) || 'TBA'}${v != null ? ` · ★ ${v.toFixed(1)}` : ''}</div>
-    ${note ? `<div class="n ${cls}">${note}</div>` : ''}</div></a>`;
-}
-
-/* ---------- swipe context (move between titles of the list you opened from) ---------- */
-let ctx = store.get('ctx', []);
-document.addEventListener('click', e => {
-  const a = e.target.closest('a.card, a.it');
-  if (!a) return;
-  const box = a.closest('[data-ctx]');
-  if (!box) return;
-  ctx = [...box.querySelectorAll('a.card, a.it')].map(x => x.getAttribute('href')).filter(x => x && x.startsWith('#/t/'));
-  ctx = [...new Set(ctx)];
-  store.set('ctx', ctx);
-}, true);
-let touch = null;
-app.addEventListener('touchstart', e => {
-  if (!location.hash.startsWith('#/t/') || e.touches.length !== 1 || e.target.closest('.row,.chips,.cast,.seg,.fl')) { touch = null; return; }
-  touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
-}, { passive: true });
-app.addEventListener('touchend', e => {
-  if (!touch) return;
-  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
-  const fast = Date.now() - touch.t < 600;
-  touch = null;
-  if (fast && Math.abs(dx) > 70 && Math.abs(dy) < 50) step(dx < 0 ? 1 : -1);
-}, { passive: true });
-function step(dir) {
-  const i = ctx.indexOf(location.hash.split('?')[0]);
-  if (i < 0) return;
-  const j = i + dir;
-  if (j < 0 || j >= ctx.length) return;
-  app.style.transition = 'none'; app.style.transform = `translateX(${dir > 0 ? 24 : -24}px)`; app.style.opacity = '.4';
-  location.replace(ctx[j]);
-}
-function navStrip() {
-  const i = ctx.indexOf(location.hash.split('?')[0]);
-  if (i < 0 || ctx.length < 2) return '';
-  return `<div class="nav"><button class="nb" data-d="-1" ${i === 0 ? 'disabled' : ''}>‹</button><span>${i + 1} / ${ctx.length}</span><button class="nb" data-d="1" ${i === ctx.length - 1 ? 'disabled' : ''}>›</button></div>`;
-}
-
 /* ---------- install & updates ---------- */
 let deferredPrompt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; const s = $('#installSlot'); if (s) s.innerHTML = installCard(); });
-addEventListener('appinstalled', () => { deferredPrompt = null; store.set('installDismissed', true); const s = $('#installSlot'); if (s) s.innerHTML = ''; toast(t('Installed')); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; document.querySelectorAll('.installSlot').forEach(s => { s.innerHTML = installCard(s.closest('[data-force]') != null); }); });
+addEventListener('appinstalled', () => { deferredPrompt = null; store.set('installDismissed', true); document.querySelectorAll('.installSlot').forEach(s => { s.innerHTML = ''; }); toast(t('Installed')); });
 function installCard(force = false) {
   if (isStandalone()) return '';
   if (!force && store.get('installDismissed', false)) return '';
@@ -430,15 +375,6 @@ function onboarding() {
   <div class="fld"><label>${t('OMDb key (optional)')} · <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">omdbapi.com</a></label><input id="k2" placeholder="${t('Paste here')}"></div>
   <button class="btn pri" id="kSave">${t('Save and start')}</button>
   <p class="note">${t('Keys stay on this device only.')}</p>`;
-}
-function bindOnboarding() {
-  document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { prefs.lang = b.dataset.lang; savePrefs(); applyChrome(); route(); });
-  const b = $('#kSave'); if (!b) return;
-  b.onclick = () => {
-    prefs.tmdb = $('#k1').value.trim(); prefs.omdb = $('#k2').value.trim(); savePrefs();
-    if (!prefs.tmdb) return toast(t('Paste the TMDB key first'));
-    route();
-  };
 }
 
 /* ---------- genres & origins ---------- */
@@ -508,52 +444,6 @@ async function genreResults(g, { type = 'both', sort = 'pop', mine = false, page
   for (let i = 0; i < n; i++) for (const r of res) if (r.results[i]) out.push(r.results[i]);
   return { items: out, more: res.some(r => r.total_pages > page) };
 }
-function genreChips(active) {
-  const fav = prefs.genres;
-  const gs = [...GENRES].sort((a, b) => fav.includes(b.k) - fav.includes(a.k));
-  const chip = g => `<a class="chip txt${fav.includes(g.k) ? ' on' : ''}${g.k === active ? ' cur' : ''}" href="#/g/${g.k}">${g.f ? g.f + ' ' : ''}${h(gName(g))}</a>`;
-  return `<div class="chips wrap2">${gs.map(chip).join('')}</div><div class="chips">${ORIGINS.map(chip).join('')}</div>`;
-}
-let gPage = 1, gItems = [];
-async function genreScreen(key) {
-  const g = gByKey(key);
-  if (!g) { location.replace('#/'); return; }
-  gPage = 1; gItems = [];
-  const following = prefs.genres.includes(g.k);
-  const seg = (id, opts, cur) => `<div class="seg sm" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${t(l)}</button>`).join('')}</div>`;
-  app.innerHTML = `<div class="ghd"><h2 style="margin:6px 0">${g.f ? g.f + ' ' : ''}${h(gName(g))}</h2>
-      <button class="btn ${following ? 'on' : ''}" id="gFol">${following ? '★ ' + t('Following') : '☆ ' + t('Follow')}</button></div>
-    <div class="gtools">${seg('gType', [['both', 'Both'], ['tv', 'TV series'], ['movie', 'Films']], prefs.gType)}
-      ${seg('gSort', [['pop', 'Popular'], ['top', 'Top rated'], ['new', 'Newest']], prefs.gSort)}
-      ${prefs.services.length ? `<button class="chip txt${prefs.gMine ? ' on' : ''}" id="gMine">${t('Only my services')}</button>` : ''}</div>
-    <div class="grid" id="gGrid" data-ctx></div><div id="gMore"><div class="spin"></div></div>
-    <details class="gall"><summary>${t('Genres')}</summary>${genreChips(g.k)}</details>`;
-  const reload = () => { gPage = 1; gItems = []; $('#gGrid').innerHTML = ''; loadGenre(g); };
-  $('#gFol').onclick = () => {
-    const i = prefs.genres.indexOf(g.k);
-    if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(g.k);
-    savePrefs();
-    const on = i < 0, b = $('#gFol');
-    b.className = 'btn' + (on ? ' on' : ''); b.textContent = on ? '★ ' + t('Following') : '☆ ' + t('Follow');
-  };
-  for (const [id, key2] of [['gType', 'gType'], ['gSort', 'gSort']]) $('#' + id).onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs[key2] = b.dataset.v; savePrefs(); $('#' + id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); reload(); };
-  const gm = $('#gMine'); if (gm) gm.onclick = () => { prefs.gMine = !prefs.gMine; savePrefs(); gm.classList.toggle('on', prefs.gMine); reload(); };
-  loadGenre(g);
-}
-async function loadGenre(g) {
-  const more = $('#gMore'); if (!more) return;
-  more.innerHTML = '<div class="spin"></div>';
-  try {
-    const r = await genreResults(g, { type: prefs.gType, sort: prefs.gSort, mine: prefs.gMine, page: gPage });
-    const seen = new Set(gItems.map(x => x.media_type + x.id));
-    const fresh = r.items.filter(x => !seen.has(x.media_type + x.id));
-    gItems.push(...fresh);
-    $('#gGrid').insertAdjacentHTML('beforeend', fresh.map(x => card(x, 0)).join(''));
-    if (!gItems.length) more.innerHTML = `<p class="muted">${t('Nothing here right now.')}</p>`;
-    else if (r.more) { more.innerHTML = `<button class="more" id="gNext">${t('More')} ↓</button>`; $('#gNext').onclick = () => { gPage++; loadGenre(g); }; }
-    else more.innerHTML = '';
-  } catch (e) { more.innerHTML = errBox(e); }
-}
 
 /* ---------- invite link (one-tap setup with your keys) ---------- */
 const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -581,125 +471,9 @@ async function shareInvite() {
   try { await navigator.clipboard.writeText(url); toast(t('Link copied')); } catch { prompt('', url); }
 }
 
-/* ---------- home ---------- */
-async function homeScreen() {
-  app.innerHTML = '<div class="spin"></div>';
-  try {
-    const [trend, week, onAir] = await Promise.all([loadTrending(), tmdb('/trending/all/week'), tmdb('/tv/on_the_air'), loadNetflix()]);
-    if (!prefs.nfRegion) prefs.nfRegion = nfData.countries[prefs.home] ? prefs.home : 'US';
-    const nfRegions = Object.keys(nfData.countries || {}).sort((a, b) => cname(a).localeCompare(cname(b)));
-    app.innerHTML = `
-      <div id="installSlot">${installCard()}</div>${updateCard()}
-      <h2>${t('Trending today')} <span class="sub">${t('worldwide')}</span></h2>${row(trend)}
-      <h2>${t('Genres')}</h2>${genreChips()}
-      ${prefs.genres.length ? `<h2>${t('For you')}</h2><div id="forYou">${prefs.genres.slice(0, 5).map(k => `<h3 class="fyh"><a href="#/g/${k}">${h(gName(gByKey(k) || { en: k, sr: k }))} ›</a></h3><div class="fy" data-k="${k}"><div class="spin"></div></div>`).join('')}</div>` : `<p class="note">${t('Follow genres to get your own rows here.')}</p>`}
-      <h2>${t('On my services')} <span class="sub">${flag(prefs.home)} ${h(cname(prefs.home))}</span></h2>
-      <div id="mine">${prefs.services.length ? `<div class="seg" id="mineSeg"><button data-v="pop" class="on">${t('Popular')}</button><button data-v="new">${t('Newest')}</button></div><div id="mineRow"><div class="spin"></div></div>`
-        : `<div class="box"><div class="muted">${t('Pick the services you pay for in Settings to see what\'s on them here.')}</div><a class="btn" href="#/settings" style="margin-top:8px">${t('Choose services')}</a></div>`}</div>
-      ${nfRegions.length ? `<h2>${t('Netflix Top 10 this week')}</h2>
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><select class="reg" id="nfReg">${nfRegions.map(c => `<option value="${c}"${c === prefs.nfRegion ? ' selected' : ''}>${flag(c)} ${h(cname(c))}</option>`).join('')}</select>
-        <div class="seg sm" id="nfCat"><button data-v="tv" class="${prefs.nfCat === 'tv' ? 'on' : ''}">${t('TV series')}</button><button data-v="films" class="${prefs.nfCat === 'films' ? 'on' : ''}">${t('Films')}</button></div></div>
-      <div id="nfRow"><div class="spin"></div></div>` : ''}
-      <h2>${t('Popular on')}</h2>
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span class="muted">${t('in')}</span><select class="reg" id="popReg">${regionOptions(prefs.popRegion)}</select></div>
-      <div class="chips" id="popProv"><span class="muted">${t('Loading services…')}</span></div>
-      <div id="popRow"><div class="spin"></div></div>
-      <h2>${t('New episodes this week')}</h2>${row(onAir.results.filter(x => x.poster_path).map(x => ({ ...x, media_type: 'tv' })))}
-      <h2>${t('Trending this week')}</h2>${row(week.results.filter(x => x.media_type !== 'person'))}
-      <p class="note" style="margin-top:24px">${t('Streaming data by JustWatch. Metadata by TMDB.')}</p>`;
-    $('#popReg').onchange = e => { prefs.popRegion = e.target.value; prefs.popProvider = null; savePrefs(); loadPopular(); };
-    const nr = $('#nfReg');
-    if (nr) {
-      nr.onchange = e => { prefs.nfRegion = e.target.value; savePrefs(); loadNetflixRow(); };
-      $('#nfCat').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.nfCat = b.dataset.v; savePrefs(); $('#nfCat').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadNetflixRow(); };
-      loadNetflixRow();
-    }
-    const ms = $('#mineSeg');
-    if (ms) { ms.onclick = e => { const b = e.target.closest('button'); if (!b) return; ms.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadMine(b.dataset.v); }; loadMine('pop'); }
-    loadPopular();
-    app.querySelectorAll('.fy').forEach(async el => {
-      const g = gByKey(el.dataset.k); if (!g) { el.innerHTML = ''; return; }
-      try { const r = await genreResults(g, { type: 'both', sort: 'pop', mine: false }); el.innerHTML = row(r.items.slice(0, 20)); }
-      catch (e) { el.innerHTML = errBox(e); }
-    });
-  } catch (e) { app.innerHTML = errBox(e); bindOnboarding(); }
-}
-const REGION_LIST = ['RS', 'US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'AT', 'CH', 'SE', 'NO', 'DK', 'FI', 'IS', 'IE', 'PL', 'CZ', 'HU', 'RO', 'BG', 'GR', 'HR', 'SI', 'BA', 'ME', 'MK', 'PT', 'TR', 'CA', 'AU', 'NZ', 'BR', 'MX', 'JP', 'KR', 'IN'];
-const regionOptions = sel => REGION_LIST.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${flag(c)} ${h(cname(c))}</option>`).join('');
-
-async function regionProviders(cc) {
-  const [m, tv] = await Promise.all([tmdb('/watch/providers/movie', { watch_region: cc }), tmdb('/watch/providers/tv', { watch_region: cc })]);
-  const map = new Map();
-  for (const p of [...tv.results, ...m.results]) {
-    const pr = (p.display_priorities && p.display_priorities[cc]) ?? p.display_priority ?? 99;
-    const e = map.get(p.provider_id);
-    if (!e || pr < e.pr) map.set(p.provider_id, { id: p.provider_id, name: p.provider_name, logo: p.logo_path, pr });
-  }
-  return [...map.values()].sort((a, b) => a.pr - b.pr);
-}
-function mixRows(tv, mv, n = 10) {
-  const out = [];
-  for (let i = 0; i < n; i++) { if (tv.results[i]) out.push({ ...tv.results[i], media_type: 'tv' }); if (mv.results[i]) out.push({ ...mv.results[i], media_type: 'movie' }); }
-  return out;
-}
-async function loadPopular() {
-  const cc = prefs.popRegion, chips = $('#popProv'), out = $('#popRow');
-  if (!chips) return;
-  try {
-    const all = await regionProviders(cc);
-    const mine = all.filter(p => prefs.services.includes(p.id));
-    const top = all.filter(p => !prefs.services.includes(p.id) && !/channel/i.test(p.name)).slice(0, 14);
-    const shown = [...mine, ...top];
-    if (!shown.length) { chips.innerHTML = `<span class="muted">${t('No services listed for this country.')}</span>`; out.innerHTML = ''; return; }
-    if (!shown.some(p => p.id === prefs.popProvider)) prefs.popProvider = shown[0].id;
-    chips.innerHTML = shown.map(p => `<button class="chip${p.id === prefs.popProvider ? ' on' : ''}" data-id="${p.id}"><img src="${poster(p.logo, 'w92')}" alt="">${h(p.name)}</button>`).join('');
-    chips.onclick = e => { const b = e.target.closest('.chip'); if (!b) return; prefs.popProvider = +b.dataset.id; savePrefs(); loadPopular(); };
-    out.innerHTML = '<div class="spin"></div>';
-    const q = { watch_region: cc, with_watch_providers: prefs.popProvider, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc' };
-    const [tv, mv] = await Promise.all([tmdb('/discover/tv', q), tmdb('/discover/movie', q)]);
-    out.innerHTML = row(mixRows(tv, mv));
-  } catch (e) { out.innerHTML = errBox(e); }
-}
-async function loadMine(mode) {
-  const out = $('#mineRow'); if (!out) return;
-  out.innerHTML = '<div class="spin"></div>';
-  try {
-    const base = { watch_region: prefs.home, with_watch_providers: prefs.services.join('|'), with_watch_monetization_types: 'flatrate|free|ads' };
-    let tv, mv;
-    if (mode === 'new') {
-      [tv, mv] = await Promise.all([
-        tmdb('/discover/tv', { ...base, sort_by: 'first_air_date.desc', 'first_air_date.lte': today(), 'vote_count.gte': 5 }),
-        tmdb('/discover/movie', { ...base, sort_by: 'primary_release_date.desc', 'primary_release_date.lte': today(), 'vote_count.gte': 5 }),
-      ]);
-      const all = mixRows(tv, mv, 12).sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
-      out.innerHTML = row(all);
-    } else {
-      [tv, mv] = await Promise.all([tmdb('/discover/tv', { ...base, sort_by: 'popularity.desc' }), tmdb('/discover/movie', { ...base, sort_by: 'popularity.desc' })]);
-      out.innerHTML = row(mixRows(tv, mv));
-    }
-  } catch (e) { out.innerHTML = errBox(e); }
-}
-async function loadNetflixRow() {
-  const out = $('#nfRow'); if (!out) return;
-  const c = nfData.countries[prefs.nfRegion];
-  const list = c ? c[prefs.nfCat] || [] : [];
-  if (!list.length) { out.innerHTML = `<p class="muted">${t('No Netflix Top 10 for this country.')}</p>`; return; }
-  out.innerHTML = '<div class="spin"></div>';
-  const type = prefs.nfCat === 'tv' ? 'tv' : 'movie';
-  const found = await Promise.all(list.map(async e => {
-    try {
-      const d = await tmdb('/search/' + type, { query: e.t });
-      const exact = d.results.find(x => norm(titleOf(x)) === norm(e.t) || norm(x.original_name || x.original_title) === norm(e.t));
-      const x = exact || d.results[0];
-      return x ? { ...x, media_type: type } : { id: 0, media_type: type, [type === 'tv' ? 'name' : 'title']: e.t };
-    } catch { return { id: 0, media_type: type, [type === 'tv' ? 'name' : 'title']: e.t }; }
-  }));
-  out.innerHTML = row(found, list.map(e => e.r)) + `<p class="note">${t('Week of {0}', fmtDate(nfData.week))} · ${t('Netflix is the only service that publishes official Top 10 lists per country.')}</p>`;
-  out.querySelectorAll('a.card[href$="/0"]').forEach(a => { a.removeAttribute('href'); a.style.opacity = '.6'; });
-}
-
-/* ---------- lookup / search ---------- */
+/* ---------- lookup helpers ---------- */
 const STOP = new Set('the a an of and or to in on at for with from by is are was be now new streaming stream streams watch where how when what why who review reviews trailer teaser season seasons episode episodes series show tv film movie release date cast official first look premiere premieres finale renewed cancelled canceled netflix hbo max prime video amazon disney apple paramount peacock hulu skyshowtime sky everything know need you your here its it this that just out coming soon available tonight week weekend full explained ending recap i ii iii part'.split(' '));
+
 function candidatesFrom(raw) {
   const quoted = [...raw.matchAll(/[\u201c"\u2018'\u00ab\u201e]([^\u201d"\u2019'\u00bb\u201c]{2,60})[\u201d"\u2019'\u00bb\u201c]/g)].map(m => m[1].trim());
   let text = raw.replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().split(/\s[|\u2013\u2014-]\s/)[0].trim();
@@ -721,6 +495,7 @@ function candidatesFrom(raw) {
   const out = [...quoted, ...caps.slice(0, 3), text, slug, ct.join(' '), cs.join(' '), ct.slice(0, 3).join(' '), cs.slice(0, 3).join(' ')];
   return [...new Set(out.map(x => (x || '').trim()).filter(x => x.length >= 2))].slice(0, 8);
 }
+
 function matchScore(x, rawNorm, used) {
   const tn = norm(titleOf(x)), on = norm(x.original_title || x.original_name);
   let s = Math.log10(Math.max(0, x.popularity || 0) + 1) + Math.log10(Math.max(0, x.vote_count || 0) + 1) * 0.4;
@@ -731,118 +506,8 @@ function matchScore(x, rawNorm, used) {
   const y = +year(dateOf(x)); if (y && y >= new Date().getFullYear() - 1) s += 0.8;
   return { s, contained };
 }
-async function searchScreen(raw, auto) {
-  $('#q').value = raw;
-  app.innerHTML = '<div class="spin"></div>';
-  try {
-    const tt = raw.match(/tt\d{6,10}/);
-    if (tt) {
-      const f = await tmdb('/find/' + tt[0], { external_source: 'imdb_id' });
-      const hit = f.movie_results[0] ? ['movie', f.movie_results[0]] : f.tv_results[0] ? ['tv', f.tv_results[0]] : null;
-      if (hit) { location.replace(`#/t/${hit[0]}/${hit[1].id}`); return; }
-    }
-    const tm = raw.match(/themoviedb\.org\/(movie|tv)\/(\d+)/);
-    if (tm) { location.replace(`#/t/${tm[1]}/${tm[2]}`); return; }
-    const cands = candidatesFrom(raw);
-    const isNews = /https?:\/\//.test(raw) || raw.split(/\s+/).length > 5;
-    // search several candidates in parallel and pool the results
-    const batches = await Promise.all(cands.slice(0, isNews ? 6 : 2).map(c => tmdb('/search/multi', { query: c, include_adult: 'false' }).then(d => ({ c, r: d.results })).catch(() => ({ c, r: [] }))));
-    const pool = new Map();
-    let firstUsed = '';
-    for (const b of batches) for (const x of b.r) {
-      if (x.media_type !== 'movie' && x.media_type !== 'tv') continue;
-      if (!firstUsed) firstUsed = b.c;
-      const k = x.media_type + ':' + x.id;
-      if (!pool.has(k)) pool.set(k, { x, used: b.c });
-    }
-    if (!pool.size) { app.innerHTML = `<div class="empty">${h(t('No match for “{0}”.', raw))}<br>${t('Try just the title.')}</div>`; return; }
-    const rawNorm = norm(raw);
-    const scored = [...pool.values()].map(p => ({ ...p, ...matchScore(p.x, rawNorm, p.used) })).sort((a, b) => b.s - a.s);
-    const top = scored[0], second = scored[1];
-    const sameTitle = second && norm(titleOf(top.x)) === norm(titleOf(second.x));
-    const confident = isNews && top.contained && (!second || !second.contained || top.s - second.s >= 1.2 || (sameTitle && (top.x.vote_count || 0) >= 3 * Math.max(1, second.x.vote_count || 0)));
-    if (confident && auto !== false) {
-      history.replaceState(null, '', '#/search?q=' + encodeURIComponent(raw) + '&auto=0');
-      location.hash = `#/t/${typeOf(top.x)}/${top.x.id}`;
-      return;
-    }
-    const best = isNews ? scored.filter(p => p.contained).slice(0, 3) : [];
-    const rest = scored.filter(p => !best.includes(p)).slice(0, 20);
-    const note = x => x.overview ? h(x.overview.slice(0, 90)) + (x.overview.length > 90 ? '…' : '') : '';
-    app.innerHTML = `${isNews ? `<p class="sq">${h(t('Searched for “{0}”', cands.slice(0, 3).join(' · ')))}</p>` : ''}
-      ${best.length ? `<h3>${t(best.length === 1 ? 'Best match' : 'Likely matches')}</h3><div class="list best" data-ctx>${best.map(p => listItem(p.x, note(p.x), 'dim')).join('')}</div>` : ''}
-      ${rest.length ? `${best.length ? `<h3>${t('Other results')}</h3>` : ''}<div class="list" data-ctx>${rest.map(p => listItem(p.x, note(p.x), 'dim')).join('')}</div>` : ''}`;
-  } catch (e) { app.innerHTML = errBox(e); bindOnboarding(); }
-}
 
-/* ---------- title detail ---------- */
-let detailTab = 'service';
-async function titleScreen(type, id) {
-  app.innerHTML = '<div class="spin"></div>';
-  try {
-    if (!trendRank.size) loadTrending().catch(() => {});
-    const [d] = await Promise.all([tmdb(`/${type}/${id}`, { append_to_response: 'watch/providers,external_ids,videos,credits,recommendations' }), loadNetflix()]);
-    const imdbId = d.imdb_id || (d.external_ids && d.external_ids.imdb_id);
-    const om = await omdb(imdbId);
-    const av = availability(d['watch/providers']);
-    const s = parseScores(d, om);
-    const nf = netflixFor(d, type);
-    const inList = watchlist.some(w => w.type === type && w.id === d.id);
-    const vids = (d.videos && d.videos.results) || [];
-    const trailer = vids.find(v => v.site === 'YouTube' && v.type === 'Trailer' && v.official) || vids.find(v => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'));
-    const meta = [type === 'tv' ? t('Series') : t('Film')];
-    if (dateOf(d)) meta.push(year(dateOf(d)) + (type === 'tv' && d.last_air_date && year(d.last_air_date) !== year(dateOf(d)) && d.status !== 'Returning Series' ? '–' + year(d.last_air_date) : ''));
-    if (type === 'movie' && d.runtime) meta.push(`${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m`);
-    if (type === 'tv' && d.number_of_seasons) meta.push(nSeasons(d.number_of_seasons));
-    if (d.genres && d.genres.length) meta.push(d.genres.slice(0, 3).map(g => g.name).join(', '));
-    const origin = (type === 'tv' ? d.networks : d.production_companies || []).map(n => n.name).slice(0, 2).join(', ');
-    const next = type === 'tv' && d.next_episode_to_air;
-    const status = type === 'tv'
-      ? (d.status === 'Returning Series' ? (next ? t('Next episode S{0}E{1} on {2}', next.season_number, next.episode_number, fmtDate(next.air_date)) : t('Returning series, next date not announced')) : d.status)
-      : (d.status !== 'Released' ? d.status + (d.release_date ? ', ' + fmtDate(d.release_date) : '') : '');
-
-    app.innerHTML = `${navStrip()}
-      <div class="hero" style="background-image:url('${d.backdrop_path ? IMG + 'w780' + d.backdrop_path : ''}')"><div class="in">
-        ${d.poster_path ? `<img src="${poster(d.poster_path)}" alt="">` : ''}
-        <div><h1>${h(titleOf(d))}</h1><div class="m">${h(meta.join(' · '))}</div>${origin ? `<div class="m">${h(origin)}</div>` : ''}</div>
-      </div></div>
-      <div class="verdict">${verdict(d, type, s, av, nf)}</div>
-      <div class="scores">
-        ${s.imdb != null ? `<div class="sc"><div class="l">IMDb</div><div class="v" style="color:var(--ac)">${s.imdb.toFixed(1)}</div><div class="c">${fmtN(s.imdbVotes)} ${t('votes')}</div></div>` : ''}
-        ${s.rt != null ? `<div class="sc"><div class="l">Rotten Tom.</div><div class="v" style="color:${s.rt >= 60 ? 'var(--ac2)' : 'var(--mid)'}">${s.rt}%</div><div class="c">${t('critics')}</div></div>` : ''}
-        ${s.mc != null ? `<div class="sc"><div class="l">Metacritic</div><div class="v">${s.mc}</div><div class="c">${t('critics')}</div></div>` : ''}
-        <div class="sc"><div class="l">TMDB</div><div class="v">${s.tmdb != null ? s.tmdb.toFixed(1) : '–'}</div><div class="c">${fmtN(d.vote_count)} ${t('votes')}</div></div>
-      </div>
-      <div class="acts">
-        <button class="btn ${inList ? 'on' : 'pri'}" id="wl">${inList ? t('✓ On watchlist') : t('+ Watchlist')}</button>
-        ${trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" rel="noopener">▶ ${t('Trailer')}</a>` : ''}
-        ${imdbId ? `<a class="btn" href="https://www.imdb.com/title/${imdbId}/" target="_blank" rel="noopener">IMDb</a>` : ''}
-        ${navigator.share ? `<button class="btn" id="shr">${t('Share')}</button>` : ''}
-      </div>
-      ${status ? `<p class="muted">${h(status)}</p>` : ''}
-      ${d.overview ? `<p class="ov">${h(d.overview)}</p>` : ''}
-      ${whereHtml(av)}
-      ${netflixHtml(nf, av)}
-      ${castHtml(d.credits)}
-      ${d.recommendations && d.recommendations.results.length ? `<h2>${t('If you like this')}</h2>${row(d.recommendations.results.filter(x => x.media_type !== 'person'))}` : ''}`;
-    app.style.transition = 'transform .18s, opacity .18s'; app.style.transform = ''; app.style.opacity = '';
-    app.querySelectorAll('.nav .nb').forEach(b => b.onclick = () => step(+b.dataset.d));
-
-    $('#wl').onclick = () => {
-      const i = watchlist.findIndex(w => w.type === type && w.id === d.id);
-      if (i >= 0) { watchlist.splice(i, 1); toast(t('Removed from watchlist')); }
-      else {
-        watchlist.unshift({ type, id: d.id, title: titleOf(d), date: dateOf(d), poster: d.poster_path, vote: d.vote_average, votes: d.vote_count, added: Date.now(), ...snapshot(av, d, type) });
-        toast(t('Added to watchlist'));
-      }
-      saveList();
-      const b = $('#wl'), on = i < 0;
-      b.className = 'btn ' + (on ? 'on' : 'pri'); b.textContent = on ? t('✓ On watchlist') : t('+ Watchlist');
-    };
-    const sh = $('#shr'); if (sh) sh.onclick = () => navigator.share({ title: titleOf(d), url: imdbId ? `https://www.imdb.com/title/${imdbId}/` : `https://www.themoviedb.org/${type}/${d.id}` }).catch(() => {});
-    bindWhere(av);
-  } catch (e) { app.innerHTML = errBox(e); bindOnboarding(); app.style.transform = ''; app.style.opacity = ''; }
-}
+/* ---------- title helpers ---------- */
 function snapshot(av, d, type) {
   const hs = homeStreams(av);
   return {
@@ -853,42 +518,7 @@ function snapshot(av, d, type) {
     checked: Date.now(),
   };
 }
-function netflixHtml(nf) {
-  if (!nfData || nfData.missing || !nfData.idx.size) return '';
-  if (!nf) return '';
-  const key = [prefs.home, ...prefs.keyRegions];
-  const hits = nf.hits;
-  const n1 = hits.filter(x => x.r === 1);
-  const keyHits = hits.filter(x => key.includes(x.cc)).sort((a, b) => key.indexOf(a.cc) - key.indexOf(b.cc));
-  const others = hits.filter(x => !key.includes(x.cc)).sort((a, b) => a.r - b.r);
-  const g = nf.global;
-  const weeks = Math.max(0, ...hits.map(x => x.w), g ? g.w : 0);
-  return `<h2>${t('Netflix Top 10')} <span class="sub">${hits.length ? t('Top 10 in {0}', nCountries(hits.length)) : ''}</span></h2>
-    <div class="box">
-      ${g ? `<div class="nfg"><b>${h(t('Global: #{0} in {1}', g.r, g.c))}</b>${g.s ? ` · ${h(g.s)}` : ''}${g.v ? ` · ${t('{0} views', fmtN(g.v))}` : ''}</div>` : ''}
-      ${n1.length ? `<div class="nfg">🥇 ${h(t('#1 in {0}', n1.slice(0, 6).map(x => cname(x.cc)).join(', ') + (n1.length > 6 ? ' +' + (n1.length - 6) : '')))}</div>` : ''}
-      ${keyHits.length ? `<div class="nfk">${keyHits.map(x => `<span class="nfc${x.cc === prefs.home ? ' home' : ''}">${flag(x.cc)} <b>#${x.r}</b> ${h(cname(x.cc))}</span>`).join('')}</div>` : ''}
-      ${others.length ? `<div class="fl" style="margin-top:6px">${others.map(x => `<span title="${h(cname(x.cc))} #${x.r}">${flag(x.cc)}</span>`).join('')}</div>` : ''}
-      ${!hits.length && !g ? `<div class="muted">${t('Not in any Netflix Top 10 this week.')}</div>` : ''}
-      <p class="note">${weeks ? t('{0} weeks in Top 10', weeks) + ' · ' : ''}${t('Official Netflix data, week of {0}.', fmtDate(nfData.week))}</p>
-    </div>`;
-}
-function whereHtml(av) {
-  const hs = homeStreams(av);
-  const hr = av.home ? [...(av.home.rent || []), ...(av.home.buy || [])] : [];
-  const hrNames = [...new Set(hr.map(p => p.provider_name))];
-  const homeBox = `<div class="box home"><div class="hd">${flag(prefs.home)} ${h(cname(prefs.home))}</div>
-    ${hs.length ? `<div class="logos">${dedupe(hs).map(p => `<span class="lg"><img src="${poster(p.logo_path, 'w92')}" alt="">${h(normProv(p.provider_name))}${prefs.services.includes(p.provider_id) ? `<span class="mine">${t('yours')}</span>` : ''}<span class="ty">${t(TYPE_LABEL[p.t])}</span></span>`).join('')}</div>`
-      : `<div class="muted">${t('Not on any subscription service here.')}</div>`}
-    ${hrNames.length ? `<div class="note">${h(t('Rent or buy: {0}', hrNames.join(', ')))}</div>` : ''}
-  </div>`;
-  const n = av.streamCountries.size;
-  return `<h2>${t('Where to watch')} <span class="sub">${t('streams in {0}', nCountries(n))}</span></h2>
-    ${homeBox}
-    ${av.provs.length ? `<div class="seg" id="seg"><button data-v="service" class="${detailTab === 'service' ? 'on' : ''}">${t('By service')}</button><button data-v="country" class="${detailTab === 'country' ? 'on' : ''}">${t('By country')}</button></div>
-    <div id="whereBody">${detailTab === 'service' ? byServiceHtml(av) : byCountryHtml(av, false)}</div>` : ''}
-    <p class="note">${t('Availability data by JustWatch')}${av.link ? `, <a href="${h(av.link)}" target="_blank" rel="noopener">${t('see all offers')}</a>` : ''}. ${t('Some services are regional (HBO Max content in the UK, for example, usually sits on Sky/NOW).')}</p>`;
-}
+
 function dedupe(ps) { const seen = new Set(); return ps.filter(p => { const k = normProv(p.provider_name); if (seen.has(k)) return false; seen.add(k); return true; }); }
 function byServiceHtml(av, all = false) {
   const key = prefs.keyRegions;
@@ -904,6 +534,22 @@ function byServiceHtml(av, all = false) {
     </div></div>`;
   }).join('')}</div>${!all && av.provs.length > 8 ? `<button class="more" id="allSvc">${t('Show all {0} services', av.provs.length)}</button>` : ''}`;
 }
+
+function byServiceHtml(av, all = false) {
+  const key = prefs.keyRegions;
+  const list = all ? av.provs : av.provs.slice(0, 8);
+  return `<div class="box">${list.map((p, i) => {
+    const cs = [...p.countries];
+    const keyC = key.filter(c => p.countries.has(c));
+    const rest = cs.filter(c => !key.includes(c)).sort();
+    return `<div class="prov"><img src="${poster(p.logo, 'w92')}" alt=""><div class="b">
+      <div class="nm">${h(p.name)}${p.mine ? `<span class="mine">${t('yours')}</span>` : ''}${p.types.has('flatrate') ? '' : `<span class="ty">${[...p.types].map(x => t(TYPE_LABEL[x])).join(', ')}</span>`}</div>
+      <div class="ct">${nCountries(cs.length)}${keyC.length ? ': ' + keyC.map(c => h(cname(c))).slice(0, 5).join(', ') + (keyC.length > 5 ? '…' : '') : ''}</div>
+      <div class="fl"><span class="k">${keyC.map(flag).join('')}</span>${rest.length ? (keyC.length ? ' · ' : '') + `<span>${rest.length > 12 ? rest.slice(0, 12).map(flag).join('') + ` <a href="#" class="xm" data-i="${i}">+${rest.length - 12}</a>` : rest.map(flag).join('')}</span>` : ''}</div>
+    </div></div>`;
+  }).join('')}</div>${!all && av.provs.length > 8 ? `<button class="more" id="allSvc">${t('Show all {0} services', av.provs.length)}</button>` : ''}`;
+}
+
 function byCountryHtml(av, all) {
   const key = [prefs.home, ...prefs.keyRegions.filter(c => c !== prefs.home)];
   const ccs = all ? [...new Set([...key.filter(c => av.res[c]), ...Object.keys(av.res).sort((a, b) => cname(a).localeCompare(cname(b)))])] : key;
@@ -915,17 +561,564 @@ function byCountryHtml(av, all) {
       <div class="pv">${st.length ? st.map(p => h(normProv(p.provider_name)) + (prefs.services.includes(p.provider_id) ? ` <span class="mine">${t('yours')}</span>` : '')).join(', ') : `<span class="muted">${t('Not streaming')}</span>`}${rb.length && !st.length ? `<span class="muted">, ${h(t('rent/buy: {0}', rb.slice(0, 3).join(', ')))}</span>` : ''}</div></div></div>`;
   }).join('')}</div>${!all ? `<button class="more" id="allCty">${t('Show all {0} countries with any offer', Object.keys(av.res).length)}</button>` : ''}`;
 }
-function bindWhere(av) {
-  const seg = $('#seg'); if (!seg) return;
-  const body = $('#whereBody');
+
+/* ---------- views: every screen keeps its DOM, state and scroll position ---------- */
+const main = $('#main');
+const views = new Map();
+let curKey = null, curView = null, restoring = false;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+addEventListener('scroll', () => { if (!restoring && curKey && views.has(curKey)) views.get(curKey).y = scrollY; }, { passive: true });
+function openView(key, render, cache = true) {
+  for (const v of views.values()) v.el.hidden = true;
+  const old = views.get(key);
+  if (old && cache) {
+    old.el.hidden = false; curKey = key; curView = old.el; old.t = Date.now();
+    if (old.onShow) old.onShow();
+    restoring = true;
+    const y = old.y;
+    requestAnimationFrame(() => { scrollTo(0, y); requestAnimationFrame(() => { scrollTo(0, y); restoring = false; }); });
+    return;
+  }
+  if (old) { old.el.remove(); views.delete(key); }
+  const el = document.createElement('div');
+  el.className = 'view';
+  main.appendChild(el);
+  const v = { el, y: 0, t: Date.now(), stops: [] };
+  views.set(key, v);
+  curKey = key; curView = el;
+  scrollTo(0, 0);
+  render(el, v);
+  const MAX = 14;
+  if (views.size > MAX) {
+    [...views.entries()].filter(([k]) => k !== key).sort((a, b) => a[1].t - b[1].t).slice(0, views.size - MAX)
+      .forEach(([k, x]) => { x.stops.forEach(f => f()); x.el.remove(); views.delete(k); });
+  }
+}
+function dropViews(keep) {
+  for (const [k, v] of [...views.entries()]) if (k !== keep) { v.stops.forEach(f => f()); v.el.remove(); views.delete(k); }
+  if (keep == null) curKey = null;
+}
+const resetViews = () => dropViews(null);
+
+/* ---------- list rows with lazy home-country availability ---------- */
+function rowHtml(x, o = {}) {
+  const ty = typeOf(x);
+  const v = x.vote_count >= 20 ? x.vote_average : null;
+  const img = x.poster_path ? `<img loading="lazy" src="${poster(x.poster_path, 'w185')}" alt="">` : `<span class="ph"></span>`;
+  const linked = x.id > 0;
+  return `<a class="it"${linked ? ` href="#/t/${ty}/${x.id}" data-av="${ty}:${x.id}"` : ''}>
+    <span class="po">${img}${o.rank ? `<span class="rk">#${o.rank}</span>` : ''}</span>
+    <div class="b"><div class="t">${h(titleOf(x))}</div>
+    <div class="m">${ty === 'tv' ? t('Series') : t('Film')} · ${year(dateOf(x)) || 'TBA'}${v != null ? ` · <span class="st">★ ${v.toFixed(1)}</span>` : ''}</div>
+    ${o.note ? `<div class="n ${o.cls || ''}">${o.note}</div>` : ''}
+    ${linked && !o.noAv ? `<div class="av">&nbsp;</div>` : ''}</div></a>`;
+}
+let availCache = store.get('avail', {});
+const AV_TTL = 12 * 3600e3;
+let avSaveT;
+function saveAvail() {
+  clearTimeout(avSaveT);
+  avSaveT = setTimeout(() => {
+    const ks = Object.keys(availCache);
+    if (ks.length > 600) ks.sort((a, b) => availCache[a].t - availCache[b].t).slice(0, ks.length - 600).forEach(k => delete availCache[k]);
+    store.set('avail', availCache);
+  }, 800);
+}
+const avQueue = [];
+let avActive = 0;
+const avIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) { avIO.unobserve(e.target); avQueue.push(e.target); pumpAv(); }
+}, { rootMargin: '250px' }) : null;
+function watchRows(root) {
+  root.querySelectorAll('.it[data-av]:not([data-avw])').forEach(el => {
+    el.dataset.avw = '1';
+    const c = availCache[el.dataset.av + ':' + prefs.home];
+    if (c && Date.now() - c.t < AV_TTL) fillAv(el, c);
+    else if (avIO) avIO.observe(el);
+    else { avQueue.push(el); pumpAv(); }
+  });
+}
+function pumpAv() {
+  while (avActive < 4 && avQueue.length) {
+    const el = avQueue.shift();
+    avActive++;
+    getAv(el.dataset.av).then(c => fillAv(el, c)).catch(() => { const a = el.querySelector('.av'); if (a) a.innerHTML = ''; })
+      .finally(() => { avActive--; pumpAv(); });
+  }
+}
+async function getAv(k) {
+  const ck = k + ':' + prefs.home;
+  const c = availCache[ck];
+  if (c && Date.now() - c.t < AV_TTL) return c;
+  const [ty, id] = k.split(':');
+  const d = await tmdb(`/${ty}/${id}/watch/providers`);
+  const av = availability(d);
+  const hs = homeStreams(av);
+  const out = { t: Date.now(), p: [...new Set(hs.map(p => normProv(p.provider_name)))], i: [...new Set(hs.map(p => p.provider_id))], w: av.streamCountries.size, r: !!(av.home && ((av.home.rent || []).length || (av.home.buy || []).length)) };
+  availCache[ck] = out; saveAvail();
+  return out;
+}
+function fillAv(el, c) {
+  const a = el.querySelector('.av'); if (!a) return;
+  const f = flag(prefs.home);
+  if (c.p.length) {
+    const mine = c.i.some(id => prefs.services.includes(id));
+    a.className = 'av ok';
+    a.innerHTML = `${f} ${h(c.p.slice(0, 3).join(', '))}${c.p.length > 3 ? ' +' + (c.p.length - 3) : ''}${mine ? ` <span class="mine">${t('yours')}</span>` : ''}`;
+  } else {
+    a.className = 'av no';
+    a.textContent = c.w ? `${f} ${t('not available')} · ${t('streams in {0}', nCountries(c.w))}` : c.r ? `${f} ${t('rent or buy only')}` : t('not streaming anywhere yet');
+  }
+}
+const interleave = arrs => { const out = [], n = Math.max(0, ...arrs.map(a => a.length)); for (let i = 0; i < n; i++) for (const a of arrs) if (a[i]) out.push(a[i]); return out; };
+const asType = ty => x => ({ ...x, media_type: ty });
+
+/* infinite vertical feed: fetchPage(page) -> { items, more, ranks? } */
+function feed(container, fetchPage, o = {}) {
+  let page = 1, busy = false, done = false, stopped = false;
+  const seen = new Set();
+  const list = document.createElement('div');
+  list.className = 'list'; list.setAttribute('data-ctx', '');
+  const sent = document.createElement('div'); sent.className = 'sentinel';
+  container.append(list, sent);
+  const near = () => { const r = sent.getBoundingClientRect(); return r.top < innerHeight + 500 && r.height >= 0 && !sent.closest('[hidden]'); };
+  const load = async () => {
+    if (busy || done || stopped) return;
+    busy = true;
+    sent.innerHTML = '<div class="spin" style="margin:12px auto"></div>';
+    try {
+      const r = await fetchPage(page);
+      if (stopped) return;
+      const fresh = r.items.filter(x => { const k = typeOf(x) + ':' + x.id + ':' + titleOf(x); if (seen.has(k)) return false; seen.add(k); return true; });
+      list.insertAdjacentHTML('beforeend', fresh.map(x => rowHtml(x, o.row ? o.row(x) : {})).join(''));
+      watchRows(list);
+      page++;
+      done = !r.more || page > 20;
+      sent.innerHTML = done ? (list.children.length ? (o.end || '') : `<div class="empty"><span class="ic">🎞️</span>${t('Nothing here right now.')}</div>`) : '';
+    } catch (e) { sent.innerHTML = errBox(e); done = true; }
+    busy = false;
+    if (!done && near()) load();
+  };
+  const obs = 'IntersectionObserver' in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(); }, { rootMargin: '500px' }) : null;
+  if (obs) obs.observe(sent);
+  load();
+  return { stop() { stopped = true; if (obs) obs.disconnect(); } };
+}
+
+/* ---------- swipe between titles of the list you opened one from ---------- */
+let ctx = store.get('ctx', []);
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#/t/"]');
+  if (!a) return;
+  const box = a.closest('[data-ctx]');
+  if (!box) return;
+  ctx = [...new Set([...box.querySelectorAll('a[href^="#/t/"]')].map(x => x.getAttribute('href')))];
+  store.set('ctx', ctx);
+}, true);
+let touch = null;
+main.addEventListener('touchstart', e => {
+  if (!location.hash.startsWith('#/t/') || e.touches.length !== 1 || e.target.closest('.seg,.fl,select,input,.castg')) { touch = null; return; }
+  touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+main.addEventListener('touchend', e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  const fast = Date.now() - touch.t < 600;
+  touch = null;
+  if (fast && Math.abs(dx) > 70 && Math.abs(dy) < 50) step(dx < 0 ? 1 : -1);
+}, { passive: true });
+function step(dir) {
+  const i = ctx.indexOf(location.hash.split('?')[0]);
+  if (i < 0) return;
+  const j = i + dir;
+  if (j < 0 || j >= ctx.length) return;
+  location.replace(ctx[j]);
+}
+function navStrip() {
+  const i = ctx.indexOf(location.hash.split('?')[0]);
+  if (i < 0 || ctx.length < 2) return '';
+  return `<div class="nav"><button class="nb" data-d="-1" ${i === 0 ? 'disabled' : ''}>‹</button><span>${i + 1} / ${ctx.length}</span><button class="nb" data-d="1" ${i === ctx.length - 1 ? 'disabled' : ''}>›</button></div>`;
+}
+
+/* ---------- home: one vertical feed per sub-tab ---------- */
+const HOME_TABS = [['foryou', 'For you'], ['mine', 'My services'], ['episodes', 'New episodes'], ['popular', 'Popular']];
+function subtabs(id, tabs, cur) { return `<div class="subtabs" id="${id}">${tabs.map(([k, l]) => `<button data-v="${k}" class="${k === cur ? 'on' : ''}">${t(l)}</button>`).join('')}</div>`; }
+function bindTabs(root, id, onPick) {
+  const el = root.querySelector('#' + id);
+  el.onclick = e => { const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return; el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); onPick(b.dataset.v); };
+}
+function homeScreen(root, v) {
+  const tab = HOME_TABS.some(x => x[0] === prefs.homeTab) ? prefs.homeTab : (prefs.genres.length ? 'foryou' : prefs.services.length ? 'mine' : 'popular');
+  root.innerHTML = `<div class="installSlot">${installCard()}</div>${updateCard()}${subtabs('ht', HOME_TABS, tab)}<div id="hc"></div>`;
+  let cur = null;
+  const show = k => {
+    prefs.homeTab = k; savePrefs();
+    if (cur) cur.stop();
+    const hc = root.querySelector('#hc'); hc.innerHTML = '';
+    cur = homeTab(k, hc);
+    scrollTo(0, 0);
+  };
+  bindTabs(root, 'ht', show);
+  v.stops.push(() => cur && cur.stop());
+  show(tab);
+}
+const noop = { stop() {} };
+function homeTab(k, hc) {
+  if (k === 'foryou') {
+    const gs = prefs.genres.map(gByKey).filter(Boolean);
+    if (!gs.length) {
+      hc.innerHTML = `<div class="empty"><span class="ic">🎬</span>${t('Follow a few genres and this tab fills with what you like.')}</div>
+        <div class="tiles">${tilesHtml(GENRES.slice(0, 8))}</div><p style="text-align:center"><a class="btn" href="#/genres">${t('All genres')} ›</a></p>`;
+      return noop;
+    }
+    hc.innerHTML = `<p class="note">${gs.map(g => `<a href="#/g/${g.k}">${h(gName(g))}</a>`).join(' · ')}</p>`;
+    return feed(hc, async page => {
+      const rs = await Promise.all(gs.slice(0, 6).map(g => genreResults(g, { type: 'both', sort: 'pop', page })));
+      return { items: interleave(rs.map(r => r.items)), more: rs.some(r => r.more) };
+    });
+  }
+  if (k === 'mine') {
+    if (!prefs.services.length) {
+      hc.innerHTML = `<div class="box"><div class="muted">${t('Pick the services you pay for in Settings to see what\'s on them here.')}</div><a class="btn" href="#/settings" style="margin-top:8px">${t('Choose services')}</a></div>`;
+      return noop;
+    }
+    hc.innerHTML = `<div class="ctl"><span class="muted">${flag(prefs.home)} ${h(cname(prefs.home))}</span>
+      <div class="seg" id="ms"><button data-v="pop" class="${prefs.mineSort !== 'new' ? 'on' : ''}">${t('Popular')}</button><button data-v="new" class="${prefs.mineSort === 'new' ? 'on' : ''}">${t('Newest')}</button></div></div><div id="mf"></div>`;
+    let f;
+    const run = () => {
+      if (f) f.stop();
+      const mf = hc.querySelector('#mf'); mf.innerHTML = '';
+      const isNew = prefs.mineSort === 'new';
+      const base = { watch_region: prefs.home, with_watch_providers: prefs.services.join('|'), with_watch_monetization_types: 'flatrate|free|ads' };
+      f = feed(mf, async page => {
+        const [tv, mv] = await Promise.all([
+          tmdb('/discover/tv', { ...base, page, ...(isNew ? { sort_by: 'first_air_date.desc', 'first_air_date.lte': today(), 'vote_count.gte': 5 } : { sort_by: 'popularity.desc' }) }),
+          tmdb('/discover/movie', { ...base, page, ...(isNew ? { sort_by: 'primary_release_date.desc', 'primary_release_date.lte': today(), 'vote_count.gte': 5 } : { sort_by: 'popularity.desc' }) }),
+        ]);
+        let items = interleave([tv.results.map(asType('tv')), mv.results.map(asType('movie'))]);
+        if (isNew) items = items.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+        return { items, more: page < Math.max(tv.total_pages || 0, mv.total_pages || 0) };
+      });
+    };
+    hc.querySelector('#ms').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.mineSort = b.dataset.v; savePrefs(); hc.querySelectorAll('#ms button').forEach(x => x.classList.toggle('on', x === b)); run(); };
+    run();
+    return { stop() { if (f) f.stop(); } };
+  }
+  if (k === 'episodes') {
+    return feed(hc, async page => {
+      const d = await tmdb('/tv/on_the_air', { page });
+      return { items: d.results.map(asType('tv')), more: page < (d.total_pages || 0) && page < 10 };
+    });
+  }
+  // popular on a chosen service in a chosen country
+  hc.innerHTML = `<div class="ctl"><select class="reg" id="pr">${regionOptions(prefs.popRegion)}</select><select class="reg" id="pp"><option>${t('Loading services…')}</option></select></div><div id="pf"></div>`;
+  let f;
+  const pf = hc.querySelector('#pf'), sel = hc.querySelector('#pp');
+  const run = () => {
+    if (f) f.stop();
+    pf.innerHTML = '';
+    if (!prefs.popProvider) { pf.innerHTML = `<p class="muted">${t('No services listed for this country.')}</p>`; return; }
+    f = feed(pf, async page => {
+      const q = { watch_region: prefs.popRegion, with_watch_providers: prefs.popProvider, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc', page };
+      const [tv, mv] = await Promise.all([tmdb('/discover/tv', q), tmdb('/discover/movie', q)]);
+      return { items: interleave([tv.results.map(asType('tv')), mv.results.map(asType('movie'))]), more: page < Math.max(tv.total_pages || 0, mv.total_pages || 0) };
+    });
+  };
+  const loadProv = async () => {
+    try {
+      const all = await regionProviders(prefs.popRegion);
+      const shown = [...all.filter(p => prefs.services.includes(p.id)), ...all.filter(p => !prefs.services.includes(p.id) && !/channel/i.test(p.name)).slice(0, 20)];
+      if (!shown.some(p => p.id === prefs.popProvider)) prefs.popProvider = shown.length ? shown[0].id : null;
+      savePrefs();
+      sel.innerHTML = shown.map(p => `<option value="${p.id}"${p.id === prefs.popProvider ? ' selected' : ''}>${h(p.name)}${prefs.services.includes(p.id) ? ' ★' : ''}</option>`).join('');
+      run();
+    } catch (e) { pf.innerHTML = errBox(e); }
+  };
+  hc.querySelector('#pr').onchange = e => { prefs.popRegion = e.target.value; prefs.popProvider = null; savePrefs(); loadProv(); };
+  sel.onchange = e => { prefs.popProvider = +e.target.value; savePrefs(); run(); };
+  loadProv();
+  return { stop() { if (f) f.stop(); } };
+}
+const REGION_LIST = ['RS', 'US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'AT', 'CH', 'SE', 'NO', 'DK', 'FI', 'IS', 'IE', 'PL', 'CZ', 'HU', 'RO', 'BG', 'GR', 'HR', 'SI', 'BA', 'ME', 'MK', 'PT', 'TR', 'CA', 'AU', 'NZ', 'BR', 'MX', 'JP', 'KR', 'IN'];
+const regionOptions = sel => REGION_LIST.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${flag(c)} ${h(cname(c))}</option>`).join('');
+async function regionProviders(cc) {
+  const [m, tv] = await Promise.all([tmdb('/watch/providers/movie', { watch_region: cc }), tmdb('/watch/providers/tv', { watch_region: cc })]);
+  const map = new Map();
+  for (const p of [...tv.results, ...m.results]) {
+    const pr = (p.display_priorities && p.display_priorities[cc]) ?? p.display_priority ?? 99;
+    const e = map.get(p.provider_id);
+    if (!e || pr < e.pr) map.set(p.provider_id, { id: p.provider_id, name: p.provider_name, logo: p.logo_path, pr });
+  }
+  return [...map.values()].sort((a, b) => a.pr - b.pr);
+}
+
+/* ---------- top lists ---------- */
+const TOP_TABS = [['netflix', 'Netflix Top 10'], ['today', 'Today worldwide'], ['week', 'This week']];
+function topScreen(root, v) {
+  const tab = TOP_TABS.some(x => x[0] === prefs.topTab) ? prefs.topTab : 'netflix';
+  root.innerHTML = `${subtabs('tt', TOP_TABS, tab)}<div id="tc"></div>`;
+  let cur = null;
+  const show = k => {
+    prefs.topTab = k; savePrefs();
+    if (cur) cur.stop();
+    const tc = root.querySelector('#tc'); tc.innerHTML = '';
+    cur = k === 'netflix' ? netflixTab(tc) : feed(tc, async page => {
+      const d = await (page === 1 ? loadTrending(k === 'today' ? 'day' : 'week') : tmdb(`/trending/all/${k === 'today' ? 'day' : 'week'}`, { page }).then(r => r.results.filter(x => x.media_type !== 'person')));
+      return { items: d, more: page < 5 };
+    }, { row: x => { const r = trendRankOf(k, x); return r ? { rank: r } : {}; } });
+    scrollTo(0, 0);
+  };
+  bindTabs(root, 'tt', show);
+  v.stops.push(() => cur && cur.stop());
+  show(tab);
+}
+function trendRankOf(k, x) { const m = k === 'today' ? trendRank : weekRank; const r = m.get(typeOf(x) + ':' + x.id); return r && r <= 20 ? r : 0; }
+function netflixTab(tc) {
+  let stopped = false;
+  (async () => {
+    tc.innerHTML = '<div class="spin"></div>';
+    await loadNetflix();
+    if (stopped) return;
+    const regs = Object.keys(nfData.countries || {}).sort((a, b) => cname(a).localeCompare(cname(b)));
+    if (!regs.length) { tc.innerHTML = `<p class="muted">${t('No Netflix Top 10 for this country.')}</p>`; return; }
+    if (!prefs.nfRegion || !nfData.countries[prefs.nfRegion]) prefs.nfRegion = nfData.countries[prefs.home] ? prefs.home : 'US';
+    tc.innerHTML = `<div class="ctl"><select class="reg" id="nfReg">${regs.map(c => `<option value="${c}"${c === prefs.nfRegion ? ' selected' : ''}>${flag(c)} ${h(cname(c))}</option>`).join('')}</select>
+      <div class="seg" id="nfCat"><button data-v="tv" class="${prefs.nfCat === 'tv' ? 'on' : ''}">${t('TV series')}</button><button data-v="films" class="${prefs.nfCat === 'films' ? 'on' : ''}">${t('Films')}</button></div></div>
+      <div id="nfList"></div><p class="note">${t('Week of {0}', fmtDate(nfData.week))} · ${t('Netflix is the only service that publishes official Top 10 lists per country.')}</p>`;
+    const draw = async () => {
+      const out = tc.querySelector('#nfList');
+      const list = (nfData.countries[prefs.nfRegion] || {})[prefs.nfCat] || [];
+      out.innerHTML = '<div class="spin"></div>';
+      const type = prefs.nfCat === 'tv' ? 'tv' : 'movie';
+      const found = await Promise.all(list.map(async e => {
+        const fallback = { id: 0, media_type: type, [type === 'tv' ? 'name' : 'title']: e.t };
+        try {
+          const d = await tmdb('/search/' + type, { query: e.t });
+          const x = d.results.find(r => norm(titleOf(r)) === norm(e.t) || norm(r.original_name || r.original_title) === norm(e.t)) || d.results[0];
+          return x ? { ...x, media_type: type, _e: e } : { ...fallback, _e: e };
+        } catch { return { ...fallback, _e: e }; }
+      }));
+      if (stopped) return;
+      out.innerHTML = `<div class="list" data-ctx>${found.map(x => rowHtml(x, { rank: x._e.r, note: x._e.s && x._e.s !== x._e.t ? h(x._e.s) : '', cls: 'dim' })).join('')}</div>`;
+      watchRows(out);
+    };
+    tc.querySelector('#nfReg').onchange = e => { prefs.nfRegion = e.target.value; savePrefs(); draw(); };
+    tc.querySelector('#nfCat').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.nfCat = b.dataset.v; savePrefs(); tc.querySelectorAll('#nfCat button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+    draw();
+  })();
+  return { stop() { stopped = true; } };
+}
+
+/* ---------- genres ---------- */
+const GSTYLE = { action: ['💥', 8], comedy: ['😂', 45], drama: ['🎭', 280], romance: ['❤️', 340], crime: ['🕵️', 220], thriller: ['😱', 0], mystery: ['🔍', 250], scifi: ['🚀', 200], fantasy: ['🐉', 160], horror: ['👻', 300], family: ['👨‍👩‍👧', 120], animation: ['🎨', 30], documentary: ['🎥', 190], reality: ['📺', 60], history: ['⚔️', 25], kids: ['🧸', 140] };
+function tilesHtml(gs) {
+  return gs.map(g => {
+    const st = GSTYLE[g.k] || [g.f || '🎬', (g.k.length * 47) % 360];
+    return `<a class="tile" href="#/g/${g.k}" style="--h:${st[1]}"><span class="e">${g.f || st[0]}</span><span class="nm">${h(gName(g))}</span>${prefs.genres.includes(g.k) ? '<span class="fv">★</span>' : ''}</a>`;
+  }).join('');
+}
+function genresScreen(root) {
+  const fav = prefs.genres.map(gByKey).filter(Boolean);
+  root.innerHTML = `${fav.length ? `<h2>${t('Genres you follow')}</h2><div class="tiles">${tilesHtml(fav)}</div>` : ''}
+    <h2>${t('Genres')}</h2><div class="tiles">${tilesHtml(GENRES)}</div>
+    <h2>${t('Origin')}</h2><div class="tiles">${tilesHtml(ORIGINS)}</div>
+    <p class="note" style="margin-top:14px">${t('Following genres fills Discover with your own rows.')}</p>`;
+}
+function genreScreen(root, v, key) {
+  const g = gByKey(key);
+  if (!g) { location.replace('#/genres'); return; }
+  const following = () => prefs.genres.includes(g.k);
+  const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([val, l]) => `<button data-v="${val}" class="${val === cur ? 'on' : ''}">${t(l)}</button>`).join('')}</div>`;
+  root.innerHTML = `<div class="ghd"><h2 style="margin:8px 0">${g.f || (GSTYLE[g.k] || [''])[0]} ${h(gName(g))}</h2>
+      <button class="btn ${following() ? 'on' : ''}" id="gFol">${following() ? '★ ' + t('Following') : '☆ ' + t('Follow')}</button></div>
+    <div class="ctl">${seg('gType', [['both', 'Both'], ['tv', 'TV series'], ['movie', 'Films']], prefs.gType)}
+      ${seg('gSort', [['pop', 'Popular'], ['top', 'Top rated'], ['new', 'Newest']], prefs.gSort)}
+      ${prefs.services.length ? `<button class="tog${prefs.gMine ? ' on' : ''}" id="gMine">${t('Only my services')}</button>` : ''}</div>
+    <div id="gf"></div>`;
+  let f;
+  const run = () => {
+    if (f) f.stop();
+    const gf = root.querySelector('#gf'); gf.innerHTML = '';
+    f = feed(gf, page => genreResults(g, { type: prefs.gType, sort: prefs.gSort, mine: prefs.gMine, page }));
+  };
+  v.stops.push(() => f && f.stop());
+  root.querySelector('#gFol').onclick = () => {
+    const i = prefs.genres.indexOf(g.k);
+    if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(g.k);
+    savePrefs();
+    dropViews(curKey);
+    const b = root.querySelector('#gFol'), on = i < 0;
+    b.className = 'btn' + (on ? ' on' : ''); b.textContent = on ? '★ ' + t('Following') : '☆ ' + t('Follow');
+  };
+  for (const id of ['gType', 'gSort']) root.querySelector('#' + id).onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    prefs[id] = b.dataset.v; savePrefs();
+    root.querySelectorAll('#' + id + ' button').forEach(x => x.classList.toggle('on', x === b));
+    run();
+  };
+  const gm = root.querySelector('#gMine');
+  if (gm) gm.onclick = () => { prefs.gMine = !prefs.gMine; savePrefs(); gm.classList.toggle('on', prefs.gMine); run(); };
+  run();
+}
+
+/* ---------- lookup / search ---------- */
+async function searchScreen(root, raw, auto) {
+  $('#q').value = raw;
+  root.innerHTML = '<div class="spin"></div>';
+  try {
+    const tt = raw.match(/tt\d{6,10}/);
+    if (tt) {
+      const f = await tmdb('/find/' + tt[0], { external_source: 'imdb_id' });
+      const hit = f.movie_results[0] ? ['movie', f.movie_results[0]] : f.tv_results[0] ? ['tv', f.tv_results[0]] : null;
+      if (hit) { location.replace(`#/t/${hit[0]}/${hit[1].id}`); return; }
+    }
+    const tm = raw.match(/themoviedb\.org\/(movie|tv)\/(\d+)/);
+    if (tm) { location.replace(`#/t/${tm[1]}/${tm[2]}`); return; }
+    const cands = candidatesFrom(raw);
+    const isNews = /https?:\/\//.test(raw) || raw.split(/\s+/).length > 5;
+    const batches = await Promise.all(cands.slice(0, isNews ? 6 : 2).map(c => tmdb('/search/multi', { query: c, include_adult: 'false' }).then(d => ({ c, r: d.results })).catch(() => ({ c, r: [] }))));
+    const pool = new Map();
+    for (const b of batches) for (const x of b.r) {
+      if (x.media_type !== 'movie' && x.media_type !== 'tv') continue;
+      const k = x.media_type + ':' + x.id;
+      if (!pool.has(k)) pool.set(k, { x, used: b.c });
+    }
+    if (!pool.size) { root.innerHTML = `<div class="empty"><span class="ic">🔦</span>${h(t('No match for “{0}”.', raw))}<br>${t('Try just the title.')}</div>`; return; }
+    const rawNorm = norm(raw);
+    const scored = [...pool.values()].map(p => ({ ...p, ...matchScore(p.x, rawNorm, p.used) })).sort((a, b) => b.s - a.s);
+    const top = scored[0], second = scored[1];
+    const sameTitle = second && norm(titleOf(top.x)) === norm(titleOf(second.x));
+    const confident = isNews && top.contained && (!second || !second.contained || top.s - second.s >= 1.2 || (sameTitle && (top.x.vote_count || 0) >= 3 * Math.max(1, second.x.vote_count || 0)));
+    if (confident && auto !== false) {
+      history.replaceState(null, '', '#/search?q=' + encodeURIComponent(raw) + '&auto=0');
+      views.delete(curKey); root.remove();
+      location.hash = `#/t/${typeOf(top.x)}/${top.x.id}`;
+      return;
+    }
+    const best = isNews ? scored.filter(p => p.contained).slice(0, 3) : [];
+    const rest = scored.filter(p => !best.includes(p)).slice(0, 25);
+    root.innerHTML = `${isNews ? `<p class="sq">${h(t('Searched for “{0}”', cands.slice(0, 3).join(' · ')))}</p>` : ''}
+      ${best.length ? `<h3>${t(best.length === 1 ? 'Best match' : 'Likely matches')}</h3><div class="list best" data-ctx>${best.map(p => rowHtml(p.x)).join('')}</div>` : ''}
+      ${rest.length ? `${best.length ? `<h3>${t('Other results')}</h3>` : ''}<div class="list" data-ctx>${rest.map(p => rowHtml(p.x)).join('')}</div>` : ''}`;
+    watchRows(root);
+  } catch (e) { root.innerHTML = errBox(e); bindOnboarding(root); }
+}
+
+/* ---------- title page ---------- */
+let detailTab = 'service';
+async function titleScreen(root, v, type, id) {
+  root.innerHTML = '<div class="spin"></div>';
+  try {
+    if (!trendRank.size) loadTrending().catch(() => {});
+    const [d] = await Promise.all([tmdb(`/${type}/${id}`, { append_to_response: 'watch/providers,external_ids,videos,credits,recommendations' }), loadNetflix()]);
+    const imdbId = d.imdb_id || (d.external_ids && d.external_ids.imdb_id);
+    const om = await omdb(imdbId);
+    const av = availability(d['watch/providers']);
+    const s = parseScores(d, om);
+    const nf = netflixFor(d, type);
+    const vids = (d.videos && d.videos.results) || [];
+    const trailer = vids.find(x => x.site === 'YouTube' && x.type === 'Trailer' && x.official) || vids.find(x => x.site === 'YouTube' && (x.type === 'Trailer' || x.type === 'Teaser'));
+    const meta = [type === 'tv' ? t('Series') : t('Film')];
+    if (dateOf(d)) meta.push(year(dateOf(d)) + (type === 'tv' && d.last_air_date && year(d.last_air_date) !== year(dateOf(d)) && d.status !== 'Returning Series' ? '–' + year(d.last_air_date) : ''));
+    if (type === 'movie' && d.runtime) meta.push(`${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m`);
+    if (type === 'tv' && d.number_of_seasons) meta.push(nSeasons(d.number_of_seasons));
+    if (d.genres && d.genres.length) meta.push(d.genres.slice(0, 3).map(g => g.name).join(', '));
+    const origin = ((type === 'tv' ? d.networks : d.production_companies) || []).map(n => n.name).slice(0, 2).join(', ');
+    const next = type === 'tv' && d.next_episode_to_air;
+    const status = type === 'tv'
+      ? (d.status === 'Returning Series' ? (next ? t('Next episode S{0}E{1} on {2}', next.season_number, next.episode_number, fmtDate(next.air_date)) : t('Returning series, next date not announced')) : d.status)
+      : (d.status !== 'Released' ? d.status + (d.release_date ? ', ' + fmtDate(d.release_date) : '') : '');
+    const cast = (d.credits && d.credits.cast || []).slice(0, 12);
+    const recs = (d.recommendations && d.recommendations.results || []).filter(x => x.media_type !== 'person').slice(0, 9);
+
+    root.innerHTML = `${navStrip()}
+      <div class="hero" style="background-image:url('${d.backdrop_path ? IMG + 'w780' + d.backdrop_path : ''}')"><div class="in">
+        ${d.poster_path ? `<img src="${poster(d.poster_path)}" alt="">` : ''}
+        <div><h1>${h(titleOf(d))}</h1><div class="m">${h(meta.join(' · '))}</div>${origin ? `<div class="m">${h(origin)}</div>` : ''}</div>
+      </div></div>
+      <div class="verdict">${verdict(d, type, s, av, nf)}</div>
+      <div class="scores">
+        ${s.imdb != null ? `<div class="sc"><div class="l">IMDb</div><div class="v" style="color:var(--ac)">${s.imdb.toFixed(1)}</div><div class="c">${fmtN(s.imdbVotes)} ${t('votes')}</div></div>` : ''}
+        ${s.rt != null ? `<div class="sc"><div class="l">RT</div><div class="v" style="color:${s.rt >= 60 ? 'var(--ac2)' : 'var(--mid)'}">${s.rt}%</div><div class="c">${t('critics')}</div></div>` : ''}
+        ${s.mc != null ? `<div class="sc"><div class="l">Metacritic</div><div class="v">${s.mc}</div><div class="c">${t('critics')}</div></div>` : ''}
+        <div class="sc"><div class="l">TMDB</div><div class="v">${s.tmdb != null ? s.tmdb.toFixed(1) : '–'}</div><div class="c">${fmtN(d.vote_count)} ${t('votes')}</div></div>
+      </div>
+      <div class="acts">
+        <button class="btn" id="wl"></button>
+        ${trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" rel="noopener">▶ ${t('Trailer')}</a>` : ''}
+        ${imdbId ? `<a class="btn" href="https://www.imdb.com/title/${imdbId}/" target="_blank" rel="noopener">IMDb</a>` : ''}
+        ${navigator.share ? `<button class="btn" id="shr">${t('Share')}</button>` : ''}
+      </div>
+      ${status ? `<p class="muted">${h(status)}</p>` : ''}
+      ${d.overview ? `<p class="ov clamp" id="ov">${h(d.overview)}</p>` : ''}
+      ${whereHtml(av)}
+      ${netflixHtml(nf)}
+      ${cast.length ? `<details class="sec"><summary><span class="tt">${t('Cast')}</span><span class="ss">${h(cast.slice(0, 3).map(p => p.name).join(', '))}</span></summary><div class="in"><div class="castg">${cast.map(p => `<div>${p.profile_path ? `<img loading="lazy" src="${IMG}w185${p.profile_path}" alt="">` : '<span class="ph"></span>'}${h(p.name)}<div class="r">${h(p.character || '')}</div></div>`).join('')}</div></div></details>` : ''}
+      ${recs.length ? `<h2>${t('If you like this')}</h2><div class="pgrid" data-ctx>${recs.map(x => `<a href="#/t/${typeOf(x)}/${x.id}">${x.poster_path ? `<img loading="lazy" src="${poster(x.poster_path, 'w185')}" alt="">` : '<span class="ph"></span>'}${h(titleOf(x))}</a>`).join('')}</div>` : ''}`;
+    root.querySelectorAll('.nav .nb').forEach(b => b.onclick = () => step(+b.dataset.d));
+    const ov = root.querySelector('#ov'); if (ov) ov.onclick = () => ov.classList.toggle('clamp');
+    const wl = root.querySelector('#wl');
+    const paint = () => { const on = watchlist.some(w => w.type === type && w.id === d.id); wl.className = 'btn ' + (on ? 'on' : 'pri'); wl.textContent = on ? t('✓ On watchlist') : t('+ Watchlist'); };
+    paint();
+    v.onShow = paint;
+    wl.onclick = () => {
+      const i = watchlist.findIndex(w => w.type === type && w.id === d.id);
+      if (i >= 0) { watchlist.splice(i, 1); toast(t('Removed from watchlist')); }
+      else { watchlist.unshift({ type, id: d.id, title: titleOf(d), date: dateOf(d), poster: d.poster_path, vote: d.vote_average, votes: d.vote_count, added: Date.now(), ...snapshot(av, d, type) }); toast(t('Added to watchlist')); }
+      saveList(); paint();
+    };
+    const sh = root.querySelector('#shr'); if (sh) sh.onclick = () => navigator.share({ title: titleOf(d), url: imdbId ? `https://www.imdb.com/title/${imdbId}/` : `https://www.themoviedb.org/${type}/${d.id}` }).catch(() => {});
+    bindWhere(root, av);
+  } catch (e) { root.innerHTML = errBox(e); bindOnboarding(root); }
+}
+function netflixHtml(nf) {
+  if (!nfData || nfData.missing || !nfData.idx.size || !nf) return '';
+  const key = [prefs.home, ...prefs.keyRegions];
+  const hits = nf.hits;
+  const n1 = hits.filter(x => x.r === 1);
+  const keyHits = hits.filter(x => key.includes(x.cc)).sort((a, b) => key.indexOf(a.cc) - key.indexOf(b.cc));
+  const others = hits.filter(x => !key.includes(x.cc)).sort((a, b) => a.r - b.r);
+  const g = nf.global;
+  const weeks = Math.max(0, ...hits.map(x => x.w), g ? g.w : 0);
+  const homeHit = hits.find(x => x.cc === prefs.home);
+  const sum = [homeHit ? `#${homeHit.r} ${cname(prefs.home)}` : '', hits.length ? t('Top 10 in {0}', nCountries(hits.length)) : '', g ? t('Global: #{0}', g.r) : ''].filter(Boolean).join(' · ');
+  return `<details class="sec"><summary><span class="tt">🍿 ${t('Netflix Top 10')}</span><span class="ss">${h(sum)}</span></summary><div class="in">
+      ${g ? `<div class="nfg"><b>${h(t('Global: #{0} in {1}', g.r, g.c))}</b>${g.s ? ` · ${h(g.s)}` : ''}${g.v ? ` · ${t('{0} views', fmtN(g.v))}` : ''}</div>` : ''}
+      ${n1.length ? `<div class="nfg">🥇 ${h(t('#1 in {0}', n1.slice(0, 6).map(x => cname(x.cc)).join(', ') + (n1.length > 6 ? ' +' + (n1.length - 6) : '')))}</div>` : ''}
+      ${keyHits.length ? `<div class="nfk">${keyHits.map(x => `<span class="nfc${x.cc === prefs.home ? ' home' : ''}">${flag(x.cc)} <b>#${x.r}</b> ${h(cname(x.cc))}</span>`).join('')}</div>` : ''}
+      ${others.length ? `<div class="fl" style="margin-top:6px">${others.map(x => `<span title="${h(cname(x.cc))} #${x.r}">${flag(x.cc)}</span>`).join('')}</div>` : ''}
+      <p class="note">${weeks ? t('{0} weeks in Top 10', weeks) + ' · ' : ''}${t('Official Netflix data, week of {0}', fmtDate(nfData.week))}</p>
+    </div></details>`;
+}
+function whereHtml(av) {
+  const hs = homeStreams(av);
+  const hr = av.home ? [...(av.home.rent || []), ...(av.home.buy || [])] : [];
+  const hrNames = [...new Set(hr.map(p => p.provider_name))];
+  const n = av.streamCountries.size;
+  const homeBox = `<div class="box home"><div class="hd">${flag(prefs.home)} ${t('Where to watch')} · ${h(cname(prefs.home))}</div>
+    ${hs.length ? `<div class="logos">${dedupe(hs).map(p => `<span class="lg"><img src="${poster(p.logo_path, 'w92')}" alt="">${h(normProv(p.provider_name))}${prefs.services.includes(p.provider_id) ? `<span class="mine">${t('yours')}</span>` : ''}<span class="ty">${t(TYPE_LABEL[p.t])}</span></span>`).join('')}</div>`
+      : `<div class="muted">${t('Not on any subscription service here.')}</div>`}
+    ${hrNames.length ? `<div class="note">${h(t('Rent or buy: {0}', hrNames.join(', ')))}</div>` : ''}</div>`;
+  if (!av.provs.length) return homeBox;
+  const topNames = av.provs.slice(0, 3).map(p => p.name).join(', ');
+  return `${homeBox}
+    <details class="sec"${hs.length ? '' : ' open'}><summary><span class="tt">🌍 ${t('streams in {0}', nCountries(n))}</span><span class="ss">${h(topNames)}</span></summary><div class="in">
+      <div class="seg full" id="seg"><button data-v="service" class="${detailTab === 'service' ? 'on' : ''}">${t('By service')}</button><button data-v="country" class="${detailTab === 'country' ? 'on' : ''}">${t('By country')}</button></div>
+      <div id="whereBody">${detailTab === 'service' ? byServiceHtml(av) : byCountryHtml(av, false)}</div>
+      <p class="note">${t('Availability data by JustWatch')}${av.link ? `, <a href="${h(av.link)}" target="_blank" rel="noopener">${t('see all offers')}</a>` : ''}. ${t('Some services are regional (HBO Max content in the UK, for example, usually sits on Sky/NOW).')}</p>
+    </div></details>`;
+}
+function bindWhere(root, av) {
+  const seg = root.querySelector('#seg'); if (!seg) return;
+  const body = root.querySelector('#whereBody');
   const wire = () => {
-    const a = $('#allSvc'); if (a) a.onclick = () => { body.innerHTML = byServiceHtml(av, true); wire(); };
-    const c = $('#allCty'); if (c) c.onclick = () => { body.innerHTML = byCountryHtml(av, true); wire(); };
+    const a = body.querySelector('#allSvc'); if (a) a.onclick = () => { body.innerHTML = byServiceHtml(av, true); wire(); };
+    const c = body.querySelector('#allCty'); if (c) c.onclick = () => { body.innerHTML = byCountryHtml(av, true); wire(); };
     body.querySelectorAll('.xm').forEach(x => x.onclick = e => {
       e.preventDefault();
       const p = av.provs[+x.dataset.i];
-      const rest = [...p.countries].filter(c => !prefs.keyRegions.includes(c)).sort();
-      x.parentElement.innerHTML = rest.map(c => `<span title="${h(cname(c))}">${flag(c)}</span>`).join('');
+      const rest = [...p.countries].filter(cc => !prefs.keyRegions.includes(cc)).sort();
+      x.parentElement.innerHTML = rest.map(cc => `<span title="${h(cname(cc))}">${flag(cc)}</span>`).join('');
     });
   };
   seg.onclick = e => {
@@ -937,51 +1130,51 @@ function bindWhere(av) {
   };
   wire();
 }
-function castHtml(c) {
-  const cast = (c && c.cast || []).slice(0, 12);
-  if (!cast.length) return '';
-  return `<h2>${t('Cast')}</h2><div class="cast">${cast.map(p => `<div>${p.profile_path ? `<img loading="lazy" src="${IMG}w185${p.profile_path}" alt="">` : '<span class="ph"></span>'}${h(p.name)}<div class="r">${h(p.character || '')}</div></div>`).join('')}</div>`;
-}
 
 /* ---------- watchlist ---------- */
-function listScreen() {
-  if (!watchlist.length) { app.innerHTML = `<div class="empty">${t('Your watchlist is empty.')}<br>${t('Open any title and tap “+ Watchlist”.')}</div>`; return; }
-  const f = prefs.listFilter;
-  let items = watchlist.filter(w =>
-    f === 'here' ? (w.homeProv || []).length :
-    f === 'mine' ? (w.homeIds || []).some(id => prefs.services.includes(id)) :
-    f === 'not' ? !(w.homeProv || []).length : true);
-  const s = prefs.listSort;
-  items = items.slice().sort((a, b) =>
-    s === 'rating' ? (b.vote || 0) - (a.vote || 0) :
-    s === 'title' ? a.title.localeCompare(b.title) :
-    s === 'next' ? (a.next || '9999').localeCompare(b.next || '9999') :
-    (b.added || 0) - (a.added || 0));
-  const rows = items.map(w => {
-    const x = { id: w.id, media_type: w.type, title: w.type === 'movie' ? w.title : undefined, name: w.type === 'tv' ? w.title : undefined, poster_path: w.poster, vote_average: w.vote, vote_count: w.votes, release_date: w.date, first_air_date: w.date };
-    let note, cls = '';
-    if (w.change) note = '🆕 ' + h(w.change);
-    else if (w.homeProv && w.homeProv.length) note = `${flag(prefs.home)} ${h(w.homeProv.join(', '))}`;
-    else { note = w.world ? h(t('Not in {0}, streams in {1}', cname(prefs.home), nCountries(w.world))) : t('Not streaming yet'); cls = 'warn'; }
-    if (w.next) note += ' · ' + t('next ep {0}', fmtDate(w.next));
-    return listItem(x, note, cls);
-  }).join('');
-  const last = Math.max(...watchlist.map(w => w.checked || 0));
-  const opt = (v, l, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t(l)}</option>`;
-  app.innerHTML = `<h2>${t('Watchlist')} <span class="sub">${watchlist.length}</span></h2>
-    <button class="btn pri" id="chk">↻ ${t('Check availability')}</button>
-    <p class="note">${last ? t('Last checked {0}', new Date(last).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</p>
-    <div class="tools">
-      <select class="reg" id="lSort">${opt('added', 'Recently added', s)}${opt('rating', 'Rating', s)}${opt('title', 'Title', s)}${opt('next', 'Next episode', s)}</select>
-      <select class="reg" id="lFilt">${opt('all', 'All', f)}${opt('here', 'Available here', f)}${opt('mine', 'On my services', f)}${opt('not', 'Not here', f)}</select>
-    </div>
-    ${items.length ? `<div class="list" data-ctx>${rows}</div>` : `<div class="empty">${t('Nothing matches this filter.')}</div>`}`;
-  $('#chk').onclick = checkWatchlist;
-  $('#lSort').onchange = e => { prefs.listSort = e.target.value; savePrefs(); listScreen(); };
-  $('#lFilt').onchange = e => { prefs.listFilter = e.target.value; savePrefs(); listScreen(); };
+let listVer = 0;
+const _saveList = saveList;
+saveList = () => { listVer++; _saveList(); };
+function listScreen(root, v) {
+  const draw = () => {
+    v.ver = listVer;
+    if (!watchlist.length) { root.innerHTML = `<div class="empty"><span class="ic">🎟️</span>${t('Your watchlist is empty.')}<br>${t('Open any title and tap “+ Watchlist”.')}</div>`; return; }
+    const f = prefs.listFilter, s = prefs.listSort;
+    let items = watchlist.filter(w =>
+      f === 'here' ? (w.homeProv || []).length :
+      f === 'mine' ? (w.homeIds || []).some(id => prefs.services.includes(id)) :
+      f === 'not' ? !(w.homeProv || []).length : true);
+    items = items.slice().sort((a, b) =>
+      s === 'rating' ? (b.vote || 0) - (a.vote || 0) :
+      s === 'title' ? a.title.localeCompare(b.title) :
+      s === 'next' ? (a.next || '9999').localeCompare(b.next || '9999') :
+      (b.added || 0) - (a.added || 0));
+    const rows = items.map(w => {
+      const x = { id: w.id, media_type: w.type, title: w.type === 'movie' ? w.title : undefined, name: w.type === 'tv' ? w.title : undefined, poster_path: w.poster, vote_average: w.vote, vote_count: w.votes, release_date: w.date, first_air_date: w.date };
+      let note, cls = '';
+      if (w.change) note = '🆕 ' + h(w.change);
+      else if (w.homeProv && w.homeProv.length) note = `${flag(prefs.home)} ${h(w.homeProv.join(', '))}`;
+      else { note = w.world ? h(t('Not in {0}, streams in {1}', cname(prefs.home), nCountries(w.world))) : t('Not streaming yet'); cls = 'warn'; }
+      if (w.next) note += ' · ' + t('next ep {0}', fmtDate(w.next));
+      return rowHtml(x, { note, cls, noAv: true });
+    }).join('');
+    const last = Math.max(...watchlist.map(w => w.checked || 0));
+    const opt = (val, l, cur) => `<option value="${val}"${val === cur ? ' selected' : ''}>${t(l)}</option>`;
+    root.innerHTML = `<h2>${t('Watchlist')} <span class="sub">${watchlist.length}</span></h2>
+      <div class="ctl"><button class="btn pri" id="chk">↻ ${t('Check availability')}</button></div>
+      <p class="note">${last ? t('Last checked {0}', new Date(last).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</p>
+      <div class="ctl"><select class="reg" id="lSort">${opt('added', 'Recently added', s)}${opt('rating', 'Rating', s)}${opt('title', 'Title', s)}${opt('next', 'Next episode', s)}</select>
+        <select class="reg" id="lFilt">${opt('all', 'All', f)}${opt('here', 'Available here', f)}${opt('mine', 'On my services', f)}${opt('not', 'Not here', f)}</select></div>
+      ${items.length ? `<div class="list" data-ctx>${rows}</div>` : `<div class="empty">${t('Nothing matches this filter.')}</div>`}`;
+    root.querySelector('#chk').onclick = () => checkWatchlist(root.querySelector('#chk'), draw);
+    root.querySelector('#lSort').onchange = e => { prefs.listSort = e.target.value; savePrefs(); draw(); };
+    root.querySelector('#lFilt').onchange = e => { prefs.listFilter = e.target.value; savePrefs(); draw(); };
+  };
+  v.onShow = () => { if (v.ver !== listVer) draw(); };
+  draw();
 }
-async function checkWatchlist() {
-  const b = $('#chk'); b.disabled = true;
+async function checkWatchlist(b, done) {
+  b.disabled = true;
   let changes = 0;
   for (let i = 0; i < watchlist.length; i++) {
     const w = watchlist[i];
@@ -999,23 +1192,23 @@ async function checkWatchlist() {
   }
   saveList();
   toast(changes ? t('{0} updates found', changes) : t('No changes'));
-  listScreen();
+  done();
 }
 
 /* ---------- settings ---------- */
-async function settingsScreen() {
+function settingsScreen(root) {
   const installed = isStandalone();
-  app.innerHTML = `<h2>${t('Settings')}</h2>
-    <div class="fld"><label>${t('Language')}</label><div class="seg" id="sLang"><button data-v="en" class="${prefs.lang === 'en' ? 'on' : ''}">English</button><button data-v="sr" class="${prefs.lang === 'sr' ? 'on' : ''}">Srpski</button></div></div>
+  root.innerHTML = `<h2>${t('Settings')}</h2>
+    <div class="fld"><label>${t('Language')}</label><div class="seg" id="sLang"><button data-v="sr" class="${prefs.lang === 'sr' ? 'on' : ''}">Srpski</button><button data-v="en" class="${prefs.lang === 'en' ? 'on' : ''}">English</button></div></div>
     <div class="fld"><label>${t('Home country')}</label><select id="sHome">${regionOptions(prefs.home)}</select></div>
     <div class="fld"><label>${t('Countries to highlight elsewhere (codes, comma separated)')}</label><input id="sKey" value="${h(prefs.keyRegions.join(', '))}"></div>
     <h3>${t('My services')}</h3>
     <p class="note">${t('Ticked services get a “yours” badge, show first, and feed the “On my services” rows.')}</p>
-    <input id="sFind" class="fld" style="width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:9px" placeholder="${t('Filter services')}">
-    <div class="chips" id="sSvc" style="flex-wrap:wrap;overflow:visible"><span class="muted">${prefs.tmdb ? t('Loading…') : t('Add a TMDB key first.')}</span></div>
+    <div class="fld"><input id="sFind" placeholder="${t('Filter services')}"></div>
+    <div class="chips" id="sSvc"><span class="muted">${prefs.tmdb ? t('Loading…') : t('Add a TMDB key first.')}</span></div>
     <h3>${t('My genres')}</h3>
     <p class="note">${t('Following genres fills Discover with your own rows.')}</p>
-    <div class="chips" id="sGen" style="flex-wrap:wrap;overflow:visible">${[...GENRES, ...ORIGINS].map(g => `<button class="chip txt${prefs.genres.includes(g.k) ? ' on' : ''}" data-k="${g.k}">${g.f ? g.f + ' ' : ''}${h(gName(g))}</button>`).join('')}</div>
+    <div class="chips" id="sGen">${[...GENRES, ...ORIGINS].map(g => `<button class="chip txt${prefs.genres.includes(g.k) ? ' on' : ''}" data-k="${g.k}">${g.f || (GSTYLE[g.k] || [''])[0]} ${h(gName(g))}</button>`).join('')}</div>
     <h3>${t('API keys')}</h3>
     <div class="fld"><label>${t('TMDB key or read access token')}</label><input id="sT" value="${h(prefs.tmdb)}"></div>
     <div class="fld"><label>${t('OMDb key (IMDb, Rotten Tomatoes, Metacritic)')}</label><input id="sO" value="${h(prefs.omdb)}"></div>
@@ -1023,86 +1216,117 @@ async function settingsScreen() {
     <h3>${t('App')}</h3>
     <div class="box">
       <div class="srow"><span>${t('Version {0}', APP_VERSION)}</span><span class="muted">${fmtDate(APP_DATE)}</span></div>
-      <a class="srow lnk" href="#/changelog"><span>${t('What\'s new')}</span><span>›</span></a>
+      <a class="srow" href="#/changelog"><span>${t('What\'s new')}</span><span>›</span></a>
       ${installed ? `<div class="srow"><span>${t('Installed')}</span><span>✓</span></div>` : ''}
     </div>
-    ${installed ? '' : installCard(true)}
+    ${installed ? '' : `<div class="installSlot" data-force>${installCard(true)}</div>`}
     ${prefs.tmdb ? `<h3>${t('Invite someone')}</h3><p class="note">${t('One-tap setup for family: the link carries your TMDB and OMDb keys, so share it only with people you trust. Their watchlist, services and genres stay their own.')}</p><button class="btn" id="sInv">🔗 ${t('Share invite link')}</button>` : ''}
     <h3>${t('About')}</h3>
     <p class="note">${t('Gledaj shows what is streaming, where in the world, and whether it is worth watching.')}</p>
     <p class="note">${t('Availability data by JustWatch. This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings via OMDb. Top 10 lists from Netflix.')}</p>`;
-  $('#sLang').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.lang = b.dataset.v; savePrefs(); applyChrome(); settingsScreen(); };
-  $('#sGen').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k, i = prefs.genres.indexOf(k); if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(k); savePrefs(); c.classList.toggle('on'); };
-  const inv = $('#sInv'); if (inv) inv.onclick = shareInvite;
-  $('#sSave').onclick = () => {
-    prefs.home = $('#sHome').value;
-    prefs.keyRegions = $('#sKey').value.toUpperCase().split(/[^A-Z]+/).filter(c => c.length === 2);
+  const q = s => root.querySelector(s);
+  q('#sLang').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === prefs.lang) return; prefs.lang = b.dataset.v; savePrefs(); applyChrome(); resetViews(); route(); };
+  q('#sGen').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k, i = prefs.genres.indexOf(k); if (i >= 0) prefs.genres.splice(i, 1); else prefs.genres.push(k); savePrefs(); c.classList.toggle('on'); dropViews(curKey); };
+  const inv = q('#sInv'); if (inv) inv.onclick = shareInvite;
+  q('#sSave').onclick = () => {
+    prefs.home = q('#sHome').value;
+    prefs.keyRegions = q('#sKey').value.toUpperCase().split(/[^A-Z]+/).filter(c => c.length === 2);
     if (!prefs.keyRegions.length) prefs.keyRegions = DEFAULT_KEY_REGIONS;
-    prefs.tmdb = $('#sT').value.trim(); prefs.omdb = $('#sO').value.trim();
-    savePrefs(); mem.clear(); toast(t('Saved')); settingsScreen();
+    prefs.tmdb = q('#sT').value.trim(); prefs.omdb = q('#sO').value.trim();
+    savePrefs(); mem.clear(); toast(t('Saved')); resetViews(); route();
   };
   if (!prefs.tmdb) return;
-  try {
-    const [a, b] = await Promise.all([regionProviders(prefs.home), prefs.home === 'US' ? [] : regionProviders('US')]);
-    const seen = new Set(); const all = [...a, ...b].filter(p => !seen.has(p.id) && seen.add(p.id) && !/channel/i.test(p.name));
-    const box = $('#sSvc');
-    const draw = f => {
-      const fl = f.toLowerCase();
-      const items = all.filter(p => !fl || p.name.toLowerCase().includes(fl) || prefs.services.includes(p.id));
-      items.sort((x, y) => prefs.services.includes(y.id) - prefs.services.includes(x.id));
-      box.innerHTML = items.slice(0, fl ? 60 : 30).map(p => `<button class="chip${prefs.services.includes(p.id) ? ' on' : ''}" data-id="${p.id}"><img loading="lazy" src="${poster(p.logo, 'w92')}" alt="">${h(p.name)}</button>`).join('');
-    };
-    draw('');
-    $('#sFind').oninput = e => draw(e.target.value);
-    box.onclick = e => {
-      const c = e.target.closest('.chip'); if (!c) return;
-      const id = +c.dataset.id, i = prefs.services.indexOf(id);
-      if (i >= 0) prefs.services.splice(i, 1); else prefs.services.push(id);
-      savePrefs(); c.classList.toggle('on');
-    };
-  } catch (e) { $('#sSvc').innerHTML = errBox(e); }
+  (async () => {
+    try {
+      const [a, b] = await Promise.all([regionProviders(prefs.home), prefs.home === 'US' ? [] : regionProviders('US')]);
+      const seen = new Set();
+      const all = [...a, ...b].filter(p => !seen.has(p.id) && seen.add(p.id) && !/channel/i.test(p.name));
+      const box = q('#sSvc');
+      const draw = f => {
+        const fl = f.toLowerCase();
+        const items = all.filter(p => !fl || p.name.toLowerCase().includes(fl) || prefs.services.includes(p.id));
+        items.sort((x, y) => prefs.services.includes(y.id) - prefs.services.includes(x.id));
+        box.innerHTML = items.slice(0, fl ? 60 : 30).map(p => `<button class="chip${prefs.services.includes(p.id) ? ' on' : ''}" data-id="${p.id}"><img loading="lazy" src="${poster(p.logo, 'w92')}" alt="">${h(p.name)}</button>`).join('');
+      };
+      draw('');
+      q('#sFind').oninput = e => draw(e.target.value);
+      box.onclick = e => {
+        const c = e.target.closest('.chip'); if (!c) return;
+        const id = +c.dataset.id, i = prefs.services.indexOf(id);
+        if (i >= 0) prefs.services.splice(i, 1); else prefs.services.push(id);
+        savePrefs(); c.classList.toggle('on'); dropViews(curKey);
+      };
+    } catch (e) { q('#sSvc').innerHTML = errBox(e); }
+  })();
 }
-async function changelogScreen() {
+async function changelogScreen(root) {
   store.set('seenVersion', APP_VERSION);
-  app.innerHTML = '<div class="spin"></div>';
+  root.innerHTML = '<div class="spin"></div>';
   let log = [];
   try { log = await (await fetch('changelog.json', { cache: 'no-cache' })).json(); } catch {}
   const lab = { new: 'New', change: 'Change', fix: 'Fix' };
-  app.innerHTML = `<a class="btn" href="#/settings">‹ ${t('Back')}</a><h2>${t('What\'s new')}</h2>
-    ${log.map(v => `<div class="box"><div class="hd">${h(v.v)} <span class="muted" style="font-weight:400">${fmtDate(v.date)}</span></div>
-      ${v.items.map(i => `<div class="cl"><span class="tag ${i.k}">${t(lab[i.k] || 'New')}</span>${h(prefs.lang === 'sr' && i.sr ? i.sr : i.en)}</div>`).join('')}</div>`).join('')}`;
+  root.innerHTML = `<a class="btn" href="#/settings">‹ ${t('Back')}</a><h2>${t('What\'s new')}</h2>
+    ${log.map(x => `<div class="box"><div class="hd">${h(x.v)} <span class="muted" style="font-weight:400">${fmtDate(x.date)}</span></div>
+      ${x.items.map(i => `<div class="cl"><span class="tag ${i.k}">${t(lab[i.k] || 'New')}</span>${h(prefs.lang === 'sr' && i.sr ? i.sr : i.en)}</div>`).join('')}</div>`).join('')}`;
+}
+
+/* ---------- onboarding binding ---------- */
+function bindOnboarding(root) {
+  root.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { prefs.lang = b.dataset.lang; savePrefs(); applyChrome(); resetViews(); route(); });
+  const b = root.querySelector('#kSave'); if (!b) return;
+  b.onclick = () => {
+    prefs.tmdb = root.querySelector('#k1').value.trim(); prefs.omdb = root.querySelector('#k2').value.trim(); savePrefs();
+    if (!prefs.tmdb) return toast(t('Paste the TMDB key first'));
+    resetViews(); route();
+  };
 }
 
 /* ---------- chrome & router ---------- */
+const TAB_LABEL = { home: 'Home', top: 'Top lists', genres: 'Genres', list: 'Watchlist' };
 function applyChrome() {
   document.documentElement.lang = prefs.lang === 'sr' ? 'sr-Latn' : 'en';
   $('#tagline').textContent = t('what\'s on, where, and is it good');
+  $('#splashTag').textContent = t('what\'s on, where, and is it good');
   $('#q').placeholder = t('Title, IMDb link or news link');
-  document.querySelectorAll('nav.tabs a').forEach(a => { a.querySelector('span').textContent = t({ home: 'Discover', list: 'Watchlist', settings: 'Settings' }[a.dataset.t]); });
+  document.querySelectorAll('nav.tabs a').forEach(a => { a.querySelector('span').textContent = t(TAB_LABEL[a.dataset.t]); });
+}
+function tabOf(path) {
+  if (path.startsWith('/top')) return 'top';
+  if (path.startsWith('/genres') || path.startsWith('/g/')) return 'genres';
+  if (path.startsWith('/list')) return 'list';
+  if (path.startsWith('/settings') || path.startsWith('/changelog')) return 'settings';
+  return 'home';
 }
 function route() {
-  if (location.hash.startsWith('#k=')) { consumeInvite(); applyChrome(); }
-  const hash = location.hash.slice(1) || '/';
-  const [path, qs] = hash.split('?');
-  const tab = path.startsWith('/list') ? 'list' : path.startsWith('/settings') || path.startsWith('/changelog') ? 'settings' : 'home';
+  if (location.hash.startsWith('#k=')) { consumeInvite(); applyChrome(); resetViews(); }
+  const key = location.hash && location.hash !== '#' ? location.hash : '#/';
+  const [path, qs] = (key.slice(1) || '/').split('?');
+  const tab = tabOf(path);
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === tab));
-  window.scrollTo(0, 0);
+  $('#gear').classList.toggle('on', tab === 'settings');
   if (!path.startsWith('/search')) $('#q').value = '';
-  if (!prefs.tmdb && !path.startsWith('/settings') && !path.startsWith('/changelog')) { app.innerHTML = onboarding(); bindOnboarding(); return; }
+  if (!prefs.tmdb && tab !== 'settings') return openView('onb', el => { el.innerHTML = onboarding(); bindOnboarding(el); }, false);
   let m;
-  if ((m = path.match(/^\/t\/(movie|tv)\/(\d+)/))) return titleScreen(m[1], +m[2]);
-  if (path.startsWith('/search')) { const p = new URLSearchParams(qs || ''); return searchScreen(p.get('q') || '', p.get('auto') === '0' ? false : undefined); }
-  if ((m = path.match(/^\/g\/([\w-]+)/))) return genreScreen(m[1]);
-  if (path.startsWith('/list')) return listScreen();
-  if (path.startsWith('/settings')) return settingsScreen();
-  if (path.startsWith('/changelog')) return changelogScreen();
-  return homeScreen();
+  if ((m = path.match(/^\/t\/(movie|tv)\/(\d+)/))) return openView(key, (el, v) => titleScreen(el, v, m[1], +m[2]));
+  if (path.startsWith('/search')) { const p = new URLSearchParams(qs || ''); return openView(key, el => searchScreen(el, p.get('q') || '', p.get('auto') === '0' ? false : undefined)); }
+  if ((m = path.match(/^\/g\/([\w-]+)/))) return openView('#/g/' + m[1], (el, v) => genreScreen(el, v, m[1]));
+  if (path.startsWith('/top')) return openView('#/top', (el, v) => topScreen(el, v));
+  if (path.startsWith('/genres')) return openView('#/genres', el => genresScreen(el));
+  if (path.startsWith('/list')) return openView('#/list', (el, v) => listScreen(el, v));
+  if (path.startsWith('/settings')) return openView('settings', el => settingsScreen(el), false);
+  if (path.startsWith('/changelog')) return openView('changelog', el => changelogScreen(el), false);
+  return openView('#/', (el, v) => homeScreen(el, v));
 }
 $('#sbar').onsubmit = e => {
   e.preventDefault();
   const q = $('#q').value.trim();
   if (q) { $('#q').blur(); location.hash = '#/search?q=' + encodeURIComponent(q); }
 };
+// tapping the tab you are already on scrolls back to the top
+document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click', e => {
+  const cur = location.hash || '#/';
+  if (a.getAttribute('href') === cur || (a.dataset.t === 'home' && (cur === '#/' || cur === '#'))) { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); }
+}));
 window.addEventListener('hashchange', route);
 
 /* share target: Android "Share → Gledaj" from a news app or browser */
@@ -1110,10 +1334,19 @@ window.addEventListener('hashchange', route);
   const p = new URLSearchParams(location.search);
   let title = p.get('title') || '';
   const text = p.get('text') || '', url = p.get('url') || '';
-  // Chrome shares the page title; news sites append " - Site Name" / " | Site"
-  title = title.split(/\s[|\u2013\u2014-]\s(?=[^|\u2013\u2014-]*$)/)[0];
+  title = title.split(/\s[|–—-]\s(?=[^|–—-]*$)/)[0];
   const shared = [title, text, url].filter(Boolean).join(' ').trim();
   if (shared) history.replaceState(null, '', location.pathname + '#/search?q=' + encodeURIComponent(shared));
+})();
+
+/* splash: projector reel, once per app start */
+(() => {
+  const sp = $('#splash');
+  let first = false;
+  try { first = !sessionStorage.getItem('gledaj.splash'); sessionStorage.setItem('gledaj.splash', '1'); } catch {}
+  if (!first) { sp.remove(); return; }
+  const t0 = Date.now();
+  addEventListener('load', () => setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, Math.max(0, 1300 - (Date.now() - t0))));
 })();
 applyChrome();
 route();
